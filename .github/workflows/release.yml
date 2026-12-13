@@ -1,24 +1,40 @@
 name: release
 
-# Builds every platform and attaches the files to a published release.
+# Pushing a tag such as `app-v0.5.0` publishes a release with the notes of
+# that version from CHANGELOG.md and attaches the build of every platform.
 on:
-  release:
-    types: [published]
+  push:
+    tags: ["app-v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to attach the builds to
+        description: Release tag to build
         required: true
 
 permissions:
   contents: write
 
 env:
-  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  TAG: ${{ inputs.tag || github.ref_name }}
   GH_TOKEN: ${{ github.token }}
 
 jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - name: Create the release
+        run: |
+          version="${TAG#app-v}"
+          # Notes: the section of this version in the changelog.
+          awk -v v="## $version" '$0 == v { found = 1; next } /^## / { found = 0 } found' CHANGELOG.md > notes.md
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --title "App v$version" --notes-file notes.md --verify-tag
+
   linux:
+    needs: release
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -40,6 +56,7 @@ jobs:
           gh release upload "$TAG" "$dir.tar.gz" --clobber
 
   windows:
+    needs: release
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -59,6 +76,7 @@ jobs:
           gh release upload "$TAG" "$dir.zip" --clobber
 
   macos:
+    needs: release
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -85,6 +103,7 @@ jobs:
           gh release upload "$TAG" "ParaSync-$version-macos-universal.zip" --clobber
 
   android:
+    needs: release
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
