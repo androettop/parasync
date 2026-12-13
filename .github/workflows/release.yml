@@ -13,11 +13,6 @@ on:
         description: Existing release tag to rebuild, such as app-v0.5.0
         required: true
 
-# Only the latest release run matters: a newer one cancels the previous run.
-concurrency:
-  group: release
-  cancel-in-progress: true
-
 permissions:
   contents: write
 
@@ -27,6 +22,10 @@ env:
 jobs:
   release:
     runs-on: ubuntu-24.04
+    # Versions are created one at a time and never interrupted.
+    concurrency:
+      group: semantic-release
+      cancel-in-progress: false
     outputs:
       tag: ${{ inputs.tag || (steps.semantic.outputs.version && format('app-v{0}', steps.semantic.outputs.version)) }}
     steps:
@@ -54,6 +53,10 @@ jobs:
   linux:
     needs: release
     if: needs.release.outputs.tag
+    # Only the latest build of each version is kept.
+    concurrency:
+      group: linux-${{ needs.release.outputs.tag }}
+      cancel-in-progress: true
     env:
       TAG: ${{ needs.release.outputs.tag }}
     runs-on: ubuntu-22.04
@@ -81,6 +84,10 @@ jobs:
   windows:
     needs: release
     if: needs.release.outputs.tag
+    # Only the latest build of each version is kept.
+    concurrency:
+      group: windows-${{ needs.release.outputs.tag }}
+      cancel-in-progress: true
     env:
       TAG: ${{ needs.release.outputs.tag }}
     runs-on: windows-latest
@@ -106,6 +113,10 @@ jobs:
   macos:
     needs: release
     if: needs.release.outputs.tag
+    # Only the latest build of each version is kept.
+    concurrency:
+      group: macos-${{ needs.release.outputs.tag }}
+      cancel-in-progress: true
     env:
       TAG: ${{ needs.release.outputs.tag }}
     runs-on: macos-latest
@@ -138,6 +149,10 @@ jobs:
   android:
     needs: release
     if: needs.release.outputs.tag
+    # Only the latest build of each version is kept.
+    concurrency:
+      group: android-${{ needs.release.outputs.tag }}
+      cancel-in-progress: true
     env:
       TAG: ${{ needs.release.outputs.tag }}
     runs-on: ubuntu-24.04
