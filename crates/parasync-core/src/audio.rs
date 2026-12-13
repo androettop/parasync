@@ -155,8 +155,15 @@ impl AudioPlayer {
         self.shared.playing.store(true, SeqCst);
     }
 
+    /// Stops at what is being heard. The audio still in the output buffer is
+    /// dropped, so the position does not jump ahead by the output latency, and
+    /// playing again resumes right there.
     pub fn pause(&self) {
-        self.shared.playing.store(false, SeqCst);
+        if self.is_playing() {
+            let heard = self.position();
+            self.shared.playing.store(false, SeqCst);
+            self.seek(heard);
+        }
     }
 
     pub fn is_playing(&self) -> bool {
