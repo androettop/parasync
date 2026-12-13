@@ -1,10 +1,15 @@
 //! Note highway, painted directly with GPU primitives every frame.
+//!
+//! Every shape on the highway is a path, painted before anything else so the
+//! renderer can draw them all in one pass: each run of paths costs a full
+//! screen multisampled pass, which is what slows down mobile GPUs. Text and
+//! hit effects come afterwards, and nothing uses blurred shadows.
 
 use crate::assets::FONT_FAMILY;
 use crate::theme;
 use gpui::{
-    canvas, fill, font, point, px, quad, size, App, Background, BorderStyle, Bounds, BoxShadow, ContentMask, Corners,
-    Hsla, IntoElement, PathBuilder, Pixels, Point, Styled, TextAlign, TextRun, Window,
+    canvas, fill, font, point, px, quad, size, App, Background, BorderStyle, Bounds, ContentMask, Corners, Hsla,
+    IntoElement, PathBuilder, Pixels, Point, Styled, TextAlign, TextRun, Window,
 };
 use parasync_core::chart::{Chart, Note, KICK_LANE};
 use parasync_core::instruments::Shape;
@@ -17,6 +22,8 @@ const BASE_LOOKAHEAD: f64 = 1.6;
 const EFFECT_SECONDS: f64 = 0.4;
 /// Perspective strength (far end width = 1 / (1 + K)).
 const PERSPECTIVE: f32 = 1.75;
+/// Kick notes are bars across the highway.
+const KICK_COLOR: u32 = 0xa855f7;
 /// Points per corner of the rounded note shapes.
 const CORNER_STEPS: usize = 8;
 
@@ -181,6 +188,10 @@ fn lighten(c: Hsla, amount: f32) -> Hsla {
     Hsla { l: (c.l + amount).min(0.95), ..c }
 }
 
+fn rect(x: f32, y: f32, w: f32, h: f32) -> [Point<Pixels>; 4] {
+    [point(px(x), px(y)), point(px(x + w), px(y)), point(px(x + w), px(y + h)), point(px(x), px(y + h))]
+}
+
 fn centered(cx: f32, cy: f32, w: f32, h: f32) -> Bounds<Pixels> {
     Bounds::new(point(px(cx - w / 2.), px(cy - h / 2.)), size(px(w), px(h)))
 }
@@ -273,48 +284,63 @@ fn paint(frame: &HighwayFrame, bounds: Bounds<Pixels>, window: &mut Window, cx: 
             let y = geo.y(z);
             let half = geo.half_width * geo.scale(z);
             let t = thickness * geo.scale(z).max(0.6);
-            window.paint_quad(fill(
-                Bounds::new(point(px(geo.center - half), px(y - t / 2.)), size(px(half * 2.), px(t))),
-                color(0xffffff, alpha * fade),
-            ));
+            polygon(window, &rect(geo.center - half, y - t / 2., half * 2., t), color(0xffffff, alpha * fade));
         }
     }
 
-    paint_receptors(frame, &geo, hits, now, window, cx);
+    paint_hit_line(frame, &geo, hits, now, window);
+    let pads = paint_receptors(frame, &geo, hits, now, window);
 
     // Notes, far to near so closer ones overlap. Notes entering at the far
     // end are clipped to the highway instead of poking out above it.
     let far = geo.y(1.);
     let clip = Bounds::from_corners(point(bounds.origin.x, px(far)), bounds.bottom_right());
     window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
+        // Kick bars first, so they lie under the other notes.
         let visible = chart.note_range(now - 0.12, now + geo.lookahead * 1.02);
-        for index in visible.rev() {
-            let state = frame.judge.as_ref().map_or(NoteState::Pending, |j| j.state(index));
-            let alpha = match state {
-                NoteState::Pending => 1.,
-                NoteState::Missed | NoteState::Skipped => 0.3,
-                NoteState::Hit { .. } => continue,
-            };
-            paint_note(frame, &geo, &chart.notes[index], now, alpha, window);
+        for kicks in [true, false] {
+            for index in visible.clone().rev() {
+                let note = &chart.notes[index];
+                if (note.lane == KICK_LANE) != kicks {
+                    continue;
+                }
+                // Without a kit every note plays itself at the hit line.
+                let state = match &frame.judge {
+                    Some(judge) => judge.state(index),
+                    None if note.time <= now => continue,
+                    None => NoteState::Pending,
+                };
+                let alpha = match state {
+                    NoteState::Pending => 1.,
+                    NoteState::Missed | NoteState::Skipped => 0.3,
+                    NoteState::Hit { .. } => continue,
+                };
+                paint_note(frame, &geo, note, now, alpha, window);
+            }
         }
     });
 
-    if frame.effects {
-        for (i, note) in hits.iter().enumerate() {
-            paint_hit_effect(chart, &geo, note, now, i as u32, window);
+    // Text and effects go in a layer of their own, above every path; painted
+    // in between, they would split the paths into several passes.
+    window.paint_layer(bounds, |window| {
+        paint_labels(frame, &geo, &pads, window, cx);
+        if frame.effects {
+            for (i, note) in hits.iter().enumerate() {
+                paint_hit_effect(chart, &geo, note, now, i as u32, window);
+            }
         }
-    }
 
-    // Fade notes in at the far end.
-    let fade_h = (geo.hit - far) * 0.16;
-    window.paint_quad(fill(
-        Bounds::new(point(bounds.origin.x, px(far - 1.)), size(bounds.size.width, px(fade_h))),
-        gpui::linear_gradient(
-            180.,
-            gpui::linear_color_stop(color(theme::BG, 1.), 0.),
-            gpui::linear_color_stop(color(theme::BG, 0.), 1.),
-        ),
-    ));
+        // Fade notes in at the far end.
+        let fade_h = (geo.hit - far) * 0.16;
+        window.paint_quad(fill(
+            Bounds::new(point(bounds.origin.x, px(far - 1.)), size(bounds.size.width, px(fade_h))),
+            gpui::linear_gradient(
+                180.,
+                gpui::linear_color_stop(color(theme::BG, 1.), 0.),
+                gpui::linear_color_stop(color(theme::BG, 0.), 1.),
+            ),
+        ));
+    });
 }
 
 /// Notes played in the last [`EFFECT_SECONDS`], with `time` set to the moment
@@ -336,8 +362,7 @@ fn recent_hits(frame: &HighwayFrame, now: f64) -> Vec<Note> {
         .collect()
 }
 
-fn paint_receptors(frame: &HighwayFrame, geo: &Geometry, hits: &[Note], now: f64, window: &mut Window, cx: &mut App) {
-    let chart = &frame.chart;
+fn paint_hit_line(frame: &HighwayFrame, geo: &Geometry, hits: &[Note], now: f64, window: &mut Window) {
     let kick_flash = hits
         .iter()
         .rev()
@@ -345,39 +370,43 @@ fn paint_receptors(frame: &HighwayFrame, geo: &Geometry, hits: &[Note], now: f64
         .map(|n| 1. - ((now - n.time) / 0.25).min(1.) as f32)
         .filter(|_| frame.effects)
         .unwrap_or(0.);
-
-    // Hit line.
     let left = geo.x(-1., 0.);
     let width = geo.x(1., 0.) - left;
     let line_h = 3. + kick_flash * 3.;
-    let line = Bounds::new(point(px(left), px(geo.hit - line_h / 2.)), size(px(width), px(line_h)));
-    window.paint_drop_shadows(
-        line,
-        Corners::all(px(2.)),
-        &[BoxShadow {
-            color: color(if kick_flash > 0. { 0xff7a18 } else { theme::ACCENT }, 0.55 + kick_flash * 0.4),
-            offset: point(px(0.), px(0.)),
-            blur_radius: px(14. + kick_flash * 18.),
-            spread_radius: px(0.),
-            inset: false,
-        }],
-    );
-    window.paint_quad(quad(
-        line,
-        Corners::all(px(2.)),
+    let top = geo.hit - line_h / 2.;
+
+    // Glow: fades away from the line on both sides.
+    let glow = color(if kick_flash > 0. { KICK_COLOR } else { theme::ACCENT }, 0.35 + kick_flash * 0.4);
+    let reach = 12. + kick_flash * 16.;
+    let clear = Hsla { a: 0., ..glow };
+    for (y, angle) in [(top - reach, 0.), (top + line_h, 180.)] {
+        polygon(
+            window,
+            &rect(left, y, width, reach),
+            gpui::linear_gradient(angle, gpui::linear_color_stop(glow, 0.), gpui::linear_color_stop(clear, 1.)),
+        );
+    }
+    polygon(
+        window,
+        &rect(left, top, width, line_h),
         gpui::linear_gradient(
             90.,
             gpui::linear_color_stop(color(theme::ACCENT, 1.), 0.),
             gpui::linear_color_stop(color(theme::ACCENT_2, 1.), 1.),
         ),
-        px(0.),
-        color(0, 0.),
-        BorderStyle::Solid,
-    ));
+    );
+}
 
-    let lane_w = geo.lane_width(0.);
-    for (lane, info) in chart.lanes.iter().enumerate() {
-        let x = geo.x(geo.lane_u(lane), 0.);
+/// Paints the receptor pads and returns their outlines, for the labels.
+fn paint_receptors(
+    frame: &HighwayFrame,
+    geo: &Geometry,
+    hits: &[Note],
+    now: f64,
+    window: &mut Window,
+) -> Vec<[Point<Pixels>; 4 * CORNER_STEPS]> {
+    let mut pads = Vec::with_capacity(frame.chart.lanes.len());
+    for (lane, info) in frame.chart.lanes.iter().enumerate() {
         let base = color(info.style.color, 1.);
         let flash = hits
             .iter()
@@ -386,33 +415,48 @@ fn paint_receptors(frame: &HighwayFrame, geo: &Geometry, hits: &[Note], now: f64
             .map(|n| 1. - ((now - n.time) / 0.2).min(1.) as f32)
             .filter(|_| frame.effects)
             .unwrap_or(0.);
-        let shape = geo.pad(info.style.shape, geo.lane_u(lane), 0., 1. + flash * 0.12);
+        let u = geo.lane_u(lane);
         if flash > 0. {
-            glow(window, &shape, Hsla { a: 0.8 * flash, ..base }, 22.);
+            polygon(window, &geo.pad(info.style.shape, u, 0., 1.3 + flash * 0.2), Hsla { a: 0.35 * flash, ..base });
         }
-        polygon(window, &shape, Hsla { a: 0.14 + 0.7 * flash, ..base });
-        outline(window, &shape, 2., Hsla { a: 0.75, ..lighten(base, 0.1) });
+        let pad = geo.pad(info.style.shape, u, 0., 1. + flash * 0.12);
+        polygon(window, &pad, Hsla { a: 0.14 + 0.7 * flash, ..base });
+        outline(window, &pad, 2., Hsla { a: 0.75, ..lighten(base, 0.1) });
+        pads.push(pad);
+    }
+    pads
+}
 
-        // Instrument label under the receptor.
-        let font_size = px((lane_w * 0.22).clamp(9., 13.));
-        let mut label_font = font(FONT_FAMILY);
-        label_font.weight = gpui::FontWeight::BOLD;
+/// Instrument names under the receptors.
+fn paint_labels(
+    frame: &HighwayFrame,
+    geo: &Geometry,
+    pads: &[[Point<Pixels>; 4 * CORNER_STEPS]],
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let lane_w = geo.lane_width(0.);
+    let font_size = px((lane_w * 0.22).clamp(9., 13.));
+    let mut label_font = font(FONT_FAMILY);
+    label_font.weight = gpui::FontWeight::BOLD;
+    for (lane, (info, pad)) in frame.chart.lanes.iter().zip(pads).enumerate() {
+        let near_edge = pad.iter().map(|p| f32::from(p.y)).fold(geo.hit, f32::max);
+        let label_y = near_edge + 8.;
+        if label_y + f32::from(font_size) >= geo.bottom {
+            continue;
+        }
         let text: gpui::SharedString = info.style.short.into();
         let run = TextRun {
             len: text.len(),
-            font: label_font,
-            color: Hsla { a: 0.85, ..lighten(base, 0.12) },
+            font: label_font.clone(),
+            color: Hsla { a: 0.85, ..lighten(color(info.style.color, 1.), 0.12) },
             background_color: None,
             underline: None,
             strikethrough: None,
         };
         let shaped = window.text_system().shape_line(text, font_size, &[run], None);
-        let near_edge = shape.iter().map(|p| f32::from(p.y)).fold(geo.hit, f32::max);
-        let label_y = near_edge + 8.;
-        if label_y + f32::from(font_size) < geo.bottom {
-            let origin = point(px(x) - shaped.width / 2., px(label_y));
-            let _ = shaped.paint(origin, font_size * 1.3, TextAlign::Left, None, window, cx);
-        }
+        let origin = point(px(geo.x(geo.lane_u(lane), 0.)) - shaped.width / 2., px(label_y));
+        let _ = shaped.paint(origin, font_size * 1.3, TextAlign::Left, None, window, cx);
     }
 }
 
@@ -441,12 +485,9 @@ fn paint_note(frame: &HighwayFrame, geo: &Geometry, note: &Note, now: f64, opaci
     let (u_px, z_px) = (1. / geo.half_width, geo.depth_per_pixel());
 
     if note.lane == KICK_LANE {
-        let kick = color(0xff7a18, alpha);
+        let kick = color(KICK_COLOR, alpha);
         let (hu, hz) = (0.98, 4.5 * z_px);
         let points = geo.rounded(0., z, hu, hz, hz / z_px * u_px, hz);
-        if z < 0.6 {
-            glow(window, &points, Hsla { a: 0.45 * alpha, ..kick }, 10.);
-        }
         polygon(
             window,
             &points,
@@ -467,9 +508,10 @@ fn paint_note(frame: &HighwayFrame, geo: &Geometry, note: &Note, now: f64, opaci
     let u = geo.lane_u(lane);
     let lane_w = geo.lane_width(0.);
 
+    // A soft halo once the note gets close.
     let glow_near = |window: &mut Window, points: &[Point<Pixels>]| {
         if z < 0.55 {
-            glow(window, points, Hsla { a: 0.5 * alpha, ..base }, 12. * s);
+            polygon(window, points, Hsla { a: 0.22 * alpha, ..base });
         }
     };
     let edge = Hsla { a: 0.6 * alpha, ..lighten(base, 0.3) };
@@ -522,23 +564,6 @@ fn paint_note(frame: &HighwayFrame, geo: &Geometry, note: &Note, now: f64, opaci
     }
 }
 
-/// Soft halo around a shape.
-fn glow(window: &mut Window, points: &[Point<Pixels>], color: Hsla, blur: f32) {
-    let (min, max) = points.iter().fold((points[0], points[0]), |(min, max), p| (min.min(p), max.max(p)));
-    let bounds = Bounds::from_corners(min, max);
-    window.paint_drop_shadows(
-        bounds,
-        Corners::all(bounds.size.width.min(bounds.size.height) / 2.),
-        &[BoxShadow {
-            color,
-            offset: point(px(0.), px(0.)),
-            blur_radius: px(blur),
-            spread_radius: px(0.),
-            inset: false,
-        }],
-    );
-}
-
 fn paint_hit_effect(chart: &Chart, geo: &Geometry, note: &Note, now: f64, index: u32, window: &mut Window) {
     let age = now - note.time;
     if !(0. ..EFFECT_SECONDS).contains(&age) {
@@ -554,7 +579,7 @@ fn paint_hit_effect(chart: &Chart, geo: &Geometry, note: &Note, now: f64, index:
         let h = 2. + ease * 26.;
         window.paint_quad(fill(
             Bounds::new(point(px(geo.center - half), px(geo.hit - h / 2.)), size(px(half * 2.), px(h))),
-            color(0xff7a18, 0.22 * (1. - p) * strength),
+            color(KICK_COLOR, 0.22 * (1. - p) * strength),
         ));
         return;
     }
