@@ -1,0 +1,119 @@
+//! User settings, stored as JSON.
+
+use crate::remote::{compatible_server_config, is_valid_domain, RepoConfig};
+use anyhow::{bail, Result};
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum SourceMode {
+    /// Server implementing the common song-server API (name + domain).
+    #[default]
+    Compatible,
+    /// Hand written YAML config.
+    Custom,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Library folder. `None` uses the platform default.
+    pub songs_dir: Option<PathBuf>,
+    pub source_mode: SourceMode,
+    pub server_name: String,
+    pub server_domain: String,
+    pub custom_yaml: String,
+    /// Added to the audio clock; positive values move notes later.
+    pub audio_offset_ms: i32,
+    /// Highway speed multiplier.
+    pub note_speed: f32,
+    /// Preferred lane order (instrument classes, left to right).
+    pub lane_order: Vec<String>,
+    pub perspective: bool,
+    pub beat_lines: bool,
+    pub hit_effects: bool,
+    pub mute_drums: bool,
+    pub lead_in_seconds: f32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            songs_dir: None,
+            source_mode: SourceMode::Compatible,
+            server_name: String::new(),
+            server_domain: String::new(),
+            custom_yaml: String::new(),
+            audio_offset_ms: 0,
+            note_speed: 1.0,
+            lane_order: Vec::new(),
+            perspective: true,
+            beat_lines: true,
+            hit_effects: true,
+            mute_drums: false,
+            lead_in_seconds: 2.0,
+        }
+    }
+}
+
+impl Settings {
+    pub fn load(path: &Path) -> Self {
+        std::fs::read(path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
+    }
+
+    pub fn save(&self, path: &Path) -> Result<()> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let tmp = path.with_extension("tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
+        std::fs::rename(tmp, path)?;
+        Ok(())
+    }
+
+    /// The YAML that describes the configured song server, if any.
+    pub fn repo_yaml(&self) -> Option<String> {
+        match self.source_mode {
+            SourceMode::Compatible if !self.server_domain.trim().is_empty() => {
+                let name = if self.server_name.trim().is_empty() { self.server_domain.trim() } else { self.server_name.trim() };
+                Some(compatible_server_config(name, &self.server_domain))
+            }
+            SourceMode::Custom if !self.custom_yaml.trim().is_empty() => Some(self.custom_yaml.clone()),
+            _ => None,
+        }
+    }
+
+    /// Parsed server config. `Ok(None)` when no server is configured.
+    pub fn repo_config(&self) -> Result<Option<RepoConfig>> {
+        if self.source_mode == SourceMode::Compatible
+            && !self.server_domain.trim().is_empty()
+            && !is_valid_domain(&self.server_domain)
+        {
+            bail!("enter a domain like sampleapi.com, without http:// or paths");
+        }
+        self.repo_yaml().map(|yaml| RepoConfig::from_yaml(&yaml)).transpose()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn save_load_and_repo() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let mut settings = Settings::load(&path);
+        assert_eq!(settings, Settings::default());
+        assert!(settings.repo_config().unwrap().is_none());
+        settings.server_domain = "sampleapi.com".into();
+        settings.save(&path).unwrap();
+        let loaded = Settings::load(&path);
+        assert_eq!(loaded.repo_config().unwrap().unwrap().display_name, "sampleapi.com");
+        settings.server_domain = "http://bad".into();
+        assert!(settings.repo_config().is_err());
+    }
+}
