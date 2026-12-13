@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=ParaSync
+Comment=Drum chart player
+Exec=parasync
+Icon=parasync
+Categories=AudioVideo;Audio;Game;Music;

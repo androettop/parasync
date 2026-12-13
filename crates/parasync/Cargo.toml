@@ -22,6 +22,10 @@ gpui = { package = "gpui-pre", version = "=0.3.12", default-features = false }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.12", features = ["x11", "wayland"] }
 env_logger = "0.11"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# Compile Metal shaders at runtime: no Metal toolchain needed to build.
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.12", features = ["runtime_shaders"] }
+
 [target.'cfg(target_os = "android")'.dependencies]
 gpui-mobile = { git = "https://github.com/itsbalamurali/gpui-mobile", rev = "391d8b5bf9803020cf6eba09c5d0758d21fd17f5", default-features = false, features = ["path_provider", "file_selector", "url_launcher"] }
 android-activity = { version = "0.6.1", features = ["native-activity"] }

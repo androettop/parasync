@@ -1,0 +1,124 @@
+name: release
+
+# Builds every platform and attaches the files to a published release.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach the builds to
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libasound2-dev
+      - run: cargo build --release -p parasync
+      - name: Package
+        run: |
+          dir="ParaSync-${TAG#app-v}-linux-x86_64"
+          mkdir "$dir"
+          cp target/release/parasync packaging/parasync.desktop README.md LICENSE "$dir/"
+          cp packaging/icon.png "$dir/parasync.png"
+          tar czf "$dir.tar.gz" "$dir"
+          gh release upload "$TAG" "$dir.tar.gz" --clobber
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release -p parasync
+      - name: Package
+        shell: bash
+        run: |
+          dir="ParaSync-${TAG#app-v}-windows-x64"
+          mkdir "$dir"
+          cp target/release/parasync.exe "$dir/ParaSync.exe"
+          cp README.md LICENSE "$dir/"
+          7z a "$dir.zip" "$dir"
+          gh release upload "$TAG" "$dir.zip" --clobber
+
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: |
+          cargo build --release -p parasync --target aarch64-apple-darwin
+          cargo build --release -p parasync --target x86_64-apple-darwin
+      - name: Package
+        run: |
+          version="${TAG#app-v}"
+          app="ParaSync.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          lipo -create -output "$app/Contents/MacOS/parasync" \
+            target/aarch64-apple-darwin/release/parasync target/x86_64-apple-darwin/release/parasync
+          sed "s/VERSION/$version/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
+          cp packaging/macos/icon.icns "$app/Contents/Resources/"
+          codesign --force --deep --sign - "$app"
+          ditto -c -k --keepParent "$app" "ParaSync-$version-macos-universal.zip"
+          gh release upload "$TAG" "ParaSync-$version-macos-universal.zip" --clobber
+
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - name: Build
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PARASYNC_KEYSTORE_BASE64 }}
+          PARASYNC_KEYSTORE_PASSWORD: ${{ secrets.PARASYNC_KEYSTORE_PASSWORD }}
+          PARASYNC_KEY_ALIAS: ${{ secrets.PARASYNC_KEY_ALIAS }}
+          PARASYNC_KEY_PASSWORD: ${{ secrets.PARASYNC_KEY_PASSWORD }}
+        run: |
+          sdkmanager "ndk;27.2.12479018"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
+          cargo install cargo-ndk --locked
+          version="${TAG#app-v}"
+          # Store-signed build when the signing key is configured, preview build otherwise.
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/parasync.jks"
+            export PARASYNC_KEYSTORE="$RUNNER_TEMP/parasync.jks"
+            scripts/build-android.sh release
+            cp android/app/build/outputs/apk/release/*.apk "ParaSync-$version.apk"
+            gh release upload "$TAG" "ParaSync-$version.apk" --clobber
+          else
+            scripts/build-android.sh preview
+            cp android/app/build/outputs/apk/preview/*.apk "ParaSync-$version-preview.apk"
+            gh release upload "$TAG" "ParaSync-$version-preview.apk" --clobber
+          fi
