@@ -1,40 +1,56 @@
 name: release
 
-# Pushing a tag such as `app-v0.5.0` publishes a release with the notes of
-# that version from CHANGELOG.md and attaches the build of every platform.
+# Every push to master is analysed by semantic-release: `feat` commits publish a
+# minor version, `fix` and `perf` a patch, and breaking changes a major one.
+# The version, changelog and tag are created first, then every platform build is
+# attached to the release. Running it by hand with a tag rebuilds that release.
 on:
   push:
-    tags: ["app-v*"]
+    branches: [master]
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to build
+        description: Existing release tag to rebuild, such as app-v0.5.0
         required: true
 
 permissions:
   contents: write
 
 env:
-  TAG: ${{ inputs.tag || github.ref_name }}
   GH_TOKEN: ${{ github.token }}
 
 jobs:
   release:
     runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ inputs.tag || (steps.semantic.outputs.version && format('app-v{0}', steps.semantic.outputs.version)) }}
     steps:
       - uses: actions/checkout@v4
+        if: ${{ !inputs.tag }}
         with:
-          ref: ${{ env.TAG }}
-      - name: Create the release
-        run: |
-          version="${TAG#app-v}"
-          # Notes: the section of this version in the changelog.
-          awk -v v="## $version" '$0 == v { found = 1; next } /^## / { found = 0 } found' CHANGELOG.md > notes.md
-          gh release view "$TAG" >/dev/null 2>&1 ||
-            gh release create "$TAG" --title "App v$version" --notes-file notes.md --verify-tag
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        if: ${{ !inputs.tag }}
+        with:
+          node-version: 22
+      - id: semantic
+        if: ${{ !inputs.tag }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: >
+          npx --yes
+          -p semantic-release@24
+          -p @semantic-release/changelog@6
+          -p @semantic-release/exec@6
+          -p @semantic-release/git@10
+          -p conventional-changelog-conventionalcommits@8
+          semantic-release
 
   linux:
     needs: release
+    if: needs.release.outputs.tag
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -57,6 +73,9 @@ jobs:
 
   windows:
     needs: release
+    if: needs.release.outputs.tag
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -77,6 +96,9 @@ jobs:
 
   macos:
     needs: release
+    if: needs.release.outputs.tag
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -104,6 +126,9 @@ jobs:
 
   android:
     needs: release
+    if: needs.release.outputs.tag
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
