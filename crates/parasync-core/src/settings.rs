@@ -37,6 +37,8 @@ pub struct Settings {
     pub lead_in_seconds: f32,
     /// Which instrument each pad of a MIDI kit plays.
     pub midi_map: MidiMap,
+    /// Interface language code; `None` follows the system.
+    pub language: Option<String>,
 }
 
 impl Default for Settings {
@@ -56,6 +58,7 @@ impl Default for Settings {
             mute_drums: false,
             lead_in_seconds: 2.0,
             midi_map: MidiMap::default(),
+            language: None,
         }
     }
 }

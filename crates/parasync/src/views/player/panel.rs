@@ -4,6 +4,7 @@
 
 use super::{PlayerView, SPEED_STEP};
 use crate::assets::Icon;
+use crate::i18n::{instrument, t};
 use crate::theme::{self, c};
 use crate::ui::{button, card, divider, section_title, setting_row, stepper};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, SharedString, Window};
@@ -73,17 +74,12 @@ impl PlayerView {
                 div()
                     .flex()
                     .flex_col()
-                    .child(div().text_size(px(18.)).font_weight(gpui::FontWeight::BOLD).child("Practice"))
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(c(theme::TEXT_FAINT))
-                            .child("S opens this panel \u{b7} [ and ] change the speed"),
-                    ),
+                    .child(div().text_size(px(18.)).font_weight(gpui::FontWeight::BOLD).child(t("player.practice")))
+                    .child(div().text_size(px(12.)).text_color(c(theme::TEXT_FAINT)).child(t("panel.shortcuts"))),
             )
             .child(
                 button("panel-done")
-                    .label("Done")
+                    .label(t("common.done"))
                     .compact()
                     .primary()
                     .on_click(cx.listener(|this, _, _, cx| this.set_panel_open(false, cx))),
@@ -106,13 +102,13 @@ impl PlayerView {
             .border_1()
             .border_color(c(theme::BORDER))
             .child(header)
-            .child(section_title("Difficulty"))
+            .child(section_title(t("panel.difficulty")))
             .child(self.render_difficulties(cx))
-            .child(section_title("Timing"))
+            .child(section_title(t("panel.timing")))
             .child(self.render_timing(cx))
-            .child(section_title("Lane order"))
+            .child(section_title(t("common.lane_order")))
             .child(self.render_lanes(cx))
-            .child(section_title("MIDI kit"))
+            .child(section_title(t("common.midi_kit")))
             .children(self.midi_map.clone().map(|editor| card().child(editor)));
 
         Some(
@@ -147,14 +143,14 @@ impl PlayerView {
         let settings = self.settings(cx);
         let (note_speed, offset) = (settings.note_speed, settings.audio_offset_ms);
         card()
-            .child(setting_row("Playback speed").child(stepper(
+            .child(setting_row(t("panel.playback_speed")).child(stepper(
                 "panel-speed",
                 format!("{:.0}%", speed * 100.),
                 cx.listener(|this, _, _, cx| this.change_speed(-SPEED_STEP, cx)),
                 cx.listener(|this, _, _, cx| this.change_speed(SPEED_STEP, cx)),
             )))
             .child(divider())
-            .child(setting_row("Note speed").child(stepper(
+            .child(setting_row(t("settings.note_speed")).child(stepper(
                 "panel-note-speed",
                 format!("{note_speed:.2}\u{d7}"),
                 cx.listener(|this, _, _, cx| {
@@ -165,7 +161,7 @@ impl PlayerView {
                 }),
             )))
             .child(divider())
-            .child(setting_row("Audio offset").child(stepper(
+            .child(setting_row(t("settings.audio_offset")).child(stepper(
                 "panel-offset",
                 format!("{offset:+} ms"),
                 cx.listener(|this, _, _, cx| {
@@ -203,7 +199,7 @@ impl PlayerView {
                             .text_size(px(12.))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .truncate()
-                            .child(instruments::display_name(&lane.class)),
+                            .child(instrument(&lane.class)),
                     )
                     .child(
                         div()
@@ -240,7 +236,7 @@ impl PlayerView {
             .child(
                 div().flex().justify_end().child(
                     button("panel-lanes-reset")
-                        .label("Default order")
+                        .label(t("panel.default_order"))
                         .icon(Icon::Restart)
                         .ghost()
                         .compact()

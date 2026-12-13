@@ -1,0 +1,163 @@
+# Textos en español. Las claves son las mismas que en en.yml.
+
+tab.library: Biblioteca
+tab.discover: Descubrir
+tab.settings: Ajustes
+
+common.back: Volver
+common.cancel: Cancelar
+common.delete: Eliminar
+common.done: Listo
+common.lane_order: Orden de carriles
+common.loading: Cargando…
+common.midi_kit: Batería MIDI
+common.reset: Restablecer
+common.show_all_instruments: Ver todos los instrumentos
+common.show_fewer: Ver menos
+common.try_again: Reintentar
+
+sheet.charted_by: Chart de {name}
+sheet.choose_difficulty: Elige una dificultad
+sheet.delete_question: ¿Eliminar esta canción del dispositivo?
+
+library.search: Busca en tus canciones
+library.unknown_artist: Artista desconocido
+library.scanning: Buscando canciones…
+library.songs.one: "{count} canción"
+library.songs.other: "{count} canciones"
+library.import: Importar
+library.import_zip: Importar .zip
+library.empty_title: Tu biblioteca está vacía
+library.empty_body: Descarga canciones de tu servidor o importa archivos .zip con charts.
+library.discover_songs: Descubrir canciones
+library.no_matches: Sin resultados
+library.no_matches_hint: Prueba con otro título o artista.
+
+discover.search: Busca canciones, artistas o autores
+discover.installed: Instalada
+discover.artist_by: "{artist} · de {name}"
+discover.by: de {name}
+discover.installing: Instalando…
+discover.downloading_percent: Descargando {percent}%
+discover.downloading_mb: Descargando {mb} MB
+discover.no_server: Sin servidor de canciones
+discover.connect_title: Conecta un servidor de canciones
+discover.connect_body: Agrega un servidor en Ajustes para explorar y descargar charts desde la app.
+discover.set_up: Configurar servidor
+discover.unreachable: No se pudo conectar con el servidor
+discover.nothing_found: No se encontró nada
+discover.nothing_found_hint: Prueba con otra búsqueda.
+discover.load_more: Cargar más
+discover.sort_newest: Recientes
+discover.sort_popular: Populares
+discover.sort_title: Título
+discover.sort_artist: Artista
+discover.sort_charter: Autor
+
+toast.check_server: "Revisa la configuración del servidor: {error}"
+toast.delete_failed: "No se pudo eliminar la canción: {error}"
+toast.deleted: Se eliminó “{title}”
+toast.download_failed: "Falló la descarga: {error}"
+toast.import_failed: "Falló la importación: {error}"
+toast.imported.one: Se importó {count} canción
+toast.imported.other: Se importaron {count} canciones
+toast.importing: Importando…
+toast.library_failed: "No se pudo leer la biblioteca: {error}"
+toast.ready: “{title}” está lista para tocar
+toast.score_failed: "No se pudo guardar el puntaje: {error}"
+toast.server_removed: Servidor eliminado
+toast.server_saved: Servidor guardado
+toast.settings_failed: "No se pudieron guardar los ajustes: {error}"
+
+dialog.import_songs: Importar canciones
+dialog.use_folder: Usar esta carpeta
+
+settings.song_server: Servidor de canciones
+settings.mode_standard: Servidor estándar
+settings.mode_custom: YAML propio
+settings.server_name: Nombre
+settings.server_name_placeholder: Mi servidor de canciones
+settings.server_domain: Dominio
+settings.server_domain_hint: El dominio de un servidor que implementa la API estándar de canciones, sin http://.
+settings.yaml: Configuración YAML
+settings.yaml_guide: Cómo escribir una configuración
+settings.save_server: Guardar servidor
+settings.language: Idioma
+settings.language_system: Del sistema
+settings.gameplay: Juego
+settings.note_speed: Velocidad de notas
+settings.audio_offset: Desfase de audio
+settings.count_in: Cuenta antes de la canción
+settings.perspective: Pista en 3D
+settings.beat_lines: Líneas de compás
+settings.hit_effects: Efectos de golpe
+settings.mute_drums: Empezar con la batería silenciada
+settings.lanes_hint: Los carriles aparecen de izquierda a derecha en este orden. Cada canción solo muestra los instrumentos que usa. También puedes reordenarlos mientras tocas.
+settings.library_folder: Carpeta de la biblioteca
+settings.change_folder: Cambiar carpeta
+settings.rescan: Volver a buscar
+settings.footer: Reproduce charts hechos para Paradiddle
+
+midi.no_kit: No hay ninguna batería MIDI conectada. Conéctala por USB o vincúlala como dispositivo MIDI Bluetooth.
+midi.last_hit: "Último golpe: {note} ({name}) → {target}"
+midi.not_mapped: sin asignar
+midi.learn: Aprender
+midi.hit_a_pad: Golpea un pad…
+midi.default_map: Mapa por defecto
+
+player.loading: Cargando canción…
+player.play_failed: No se pudo reproducir esta canción
+player.chart_failed: "No se pudo cargar el chart: {error}"
+player.no_charts: Esta canción no tiene charts
+player.practice: Práctica
+player.speed_badge: "Velocidad {percent}%"
+player.combo: "Combo {count}"
+
+panel.shortcuts: S abre este panel · [ y ] cambian la velocidad
+panel.difficulty: Dificultad
+panel.timing: Tiempo
+panel.playback_speed: Velocidad de reproducción
+panel.default_order: Orden por defecto
+
+grade.perfect: Perfecto
+grade.great: Genial
+grade.good: Bien
+grade.miss: Fallo
+
+results.title: Canción completada
+results.summary: "{accuracy} de precisión · combo máximo {combo}"
+results.best: "Mejor: {score} · {accuracy}"
+results.new_best: ¡Nuevo récord!
+results.not_saved: Práctica — no se guarda
+results.notes_played.one: "{count} nota tocada"
+results.notes_played.other: "{count} notas tocadas"
+results.play_again: Tocar de nuevo
+
+instrument.BP_HiHat_C: Hi-Hat
+instrument.BP_Crash15_C: Crash 15"
+instrument.BP_Crash13_C: Crash 13"
+instrument.BP_Splash_C: Splash
+instrument.BP_Snare_C: Caja
+instrument.BP_Tom1_C: Tom 1
+instrument.BP_Tom2_C: Tom 2
+instrument.BP_Tom3_C: Tom 3
+instrument.BP_FloorTom_C: Tom de piso
+instrument.BP_FloorTom2_C: Tom de piso 2
+instrument.BP_Crash17_C: Crash 17"
+instrument.BP_Ride17_C: Ride 17"
+instrument.BP_Ride20_C: Ride 20"
+instrument.BP_China15_C: China
+instrument.BP_Cowbell_C: Cencerro
+instrument.BP_Tambourine1_C: Pandereta
+instrument.BP_Tambourine2_C: Pandereta 2
+instrument.BP_Triangle_C: Triángulo
+instrument.BP_BongoH_C: Bongó agudo
+instrument.BP_BongoL_C: Bongó grave
+instrument.BP_Timpani1_C: Timbal 1
+instrument.BP_Timpani2_C: Timbal 2
+instrument.BP_Timpani3_C: Timbal 3
+instrument.BP_Gong_C: Gong
+instrument.BP_Glockenspiel_C: Glockenspiel
+instrument.BP_Xylophone_C: Xilófono
+instrument.BP_Marimba_C: Marimba
+instrument.BP_Kick_C: Bombo

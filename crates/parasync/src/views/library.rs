@@ -1,6 +1,7 @@
 //! Installed songs.
 
 use crate::assets::Icon;
+use crate::i18n::{t, t_count};
 use crate::state::AppState;
 use crate::theme::{self, c};
 use crate::ui::text_input::{InputEvent, TextInput};
@@ -29,7 +30,7 @@ const MIN_CARD: f32 = 150.;
 
 impl LibraryView {
     pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| TextInput::new("Search your songs", cx));
+        let search = cx.new(|cx| TextInput::new(|| t("library.search"), cx));
         let subscriptions = vec![
             cx.observe(&state, |_, _, cx| cx.notify()),
             cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify()),
@@ -69,11 +70,13 @@ impl LibraryView {
                             .truncate()
                             .child(song.title.clone()),
                     )
-                    .child(
-                        div().text_size(px(12.)).text_color(c(theme::TEXT_MUTED)).truncate().child(
-                            if song.artist.is_empty() { "Unknown artist".to_string() } else { song.artist.clone() },
-                        ),
-                    )
+                    .child(div().text_size(px(12.)).text_color(c(theme::TEXT_MUTED)).truncate().child(
+                        if song.artist.is_empty() {
+                            t("library.unknown_artist").to_string()
+                        } else {
+                            song.artist.clone()
+                        },
+                    ))
                     .child(
                         div().flex().gap_1().pt(px(2.)).children(
                             song.difficulties
@@ -110,11 +113,11 @@ impl Render for LibraryView {
                 div()
                     .flex()
                     .flex_col()
-                    .child(div().text_size(px(26.)).font_weight(gpui::FontWeight::BOLD).child("Library"))
+                    .child(div().text_size(px(26.)).font_weight(gpui::FontWeight::BOLD).child(t("tab.library")))
                     .child(div().text_size(px(13.)).text_color(c(theme::TEXT_MUTED)).child(if scanning {
-                        "Scanning\u{2026}".to_string()
+                        t("library.scanning")
                     } else {
-                        format!("{total} song{}", if total == 1 { "" } else { "s" })
+                        t_count("library.songs", total)
                     })),
             )
             .child(
@@ -124,7 +127,7 @@ impl Render for LibraryView {
                     .child(button("library-refresh").icon(Icon::Refresh).on_click(cx.listener(|this, _, _, cx| {
                         this.state.update(cx, |s, cx| s.rescan(cx));
                     })))
-                    .child(button("library-import").icon(Icon::Import).label("Import").primary().on_click(
+                    .child(button("library-import").icon(Icon::Import).label(t("library.import")).primary().on_click(
                         cx.listener(|this, _, _, cx| {
                             this.state.update(cx, |s, cx| s.import_songs(cx));
                         }),
@@ -138,11 +141,7 @@ impl Render for LibraryView {
                     .flex()
                     .flex_col()
                     .items_center()
-                    .child(ui::empty_state(
-                        Icon::Music,
-                        "Your library is empty",
-                        "Download songs from your song server or import .zip files with charts.",
-                    ))
+                    .child(ui::empty_state(Icon::Music, t("library.empty_title"), t("library.empty_body")))
                     .child(
                         div()
                             .flex()
@@ -150,17 +149,17 @@ impl Render for LibraryView {
                             .child(
                                 button("empty-discover")
                                     .icon(Icon::Discover)
-                                    .label("Discover songs")
+                                    .label(t("library.discover_songs"))
                                     .primary()
                                     .on_click(cx.listener(|_, _, _, cx| cx.emit(LibraryEvent::Discover))),
                             )
-                            .child(button("empty-import").icon(Icon::Import).label("Import .zip").on_click(
+                            .child(button("empty-import").icon(Icon::Import).label(t("library.import_zip")).on_click(
                                 cx.listener(|this, _, _, cx| this.state.update(cx, |s, cx| s.import_songs(cx))),
                             )),
                     )
                     .into_any_element()
             } else if songs.is_empty() && !scanning {
-                ui::empty_state(Icon::Search, "No matches", "Try another title or artist.").into_any_element()
+                ui::empty_state(Icon::Search, t("library.no_matches"), t("library.no_matches_hint")).into_any_element()
             } else {
                 let rows = songs.len().div_ceil(columns);
                 let view = cx.entity();

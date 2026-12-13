@@ -1,6 +1,7 @@
 //! ParaSync: a drum chart player built with GPUI.
 
 mod assets;
+mod i18n;
 mod midi;
 mod platform;
 mod state;

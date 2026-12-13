@@ -70,16 +70,6 @@ impl SortBy {
         }
     }
 
-    pub fn label(self) -> &'static str {
-        match self {
-            SortBy::UploadedAt => "Newest",
-            SortBy::Downloads => "Popular",
-            SortBy::Title => "Title",
-            SortBy::Artist => "Artist",
-            SortBy::UploadedBy => "Charter",
-        }
-    }
-
     /// Natural direction for this sort.
     pub fn direction(self) -> &'static str {
         match self {

@@ -1,6 +1,7 @@
 //! Search and download songs from the configured song server.
 
 use crate::assets::Icon;
+use crate::i18n::{t, t_with};
 use crate::state::AppState;
 use crate::theme::{self, c};
 use crate::ui::text_input::{InputEvent, TextInput};
@@ -34,7 +35,7 @@ impl EventEmitter<DiscoverEvent> for DiscoverView {}
 
 impl DiscoverView {
     pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
-        let search = cx.new(|cx| TextInput::new("Search songs, artists, charters", cx));
+        let search = cx.new(|cx| TextInput::new(|| t("discover.search"), cx));
         let subscriptions = vec![
             cx.observe(&state, |this, state, cx| {
                 // Refresh when the server configuration changes.
@@ -152,7 +153,7 @@ impl DiscoverView {
                 .text_size(px(13.))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .child(ui::icon(Icon::Check, px(16.), c(theme::SUCCESS)))
-                .child("Installed")
+                .child(t("discover.installed"))
                 .into_any_element()
         } else if download.is_some() {
             button(SharedString::from(format!("cancel-{index}")))
@@ -176,9 +177,11 @@ impl DiscoverView {
         };
 
         let subtitle = match (song.artist.is_empty(), song.uploaded_by.is_empty()) {
-            (false, false) => format!("{} \u{b7} by {}", song.artist, song.uploaded_by),
+            (false, false) => {
+                t_with("discover.artist_by", &[("artist", &song.artist), ("name", &song.uploaded_by)]).to_string()
+            }
             (false, true) => song.artist.clone(),
-            (true, false) => format!("by {}", song.uploaded_by),
+            (true, false) => t_with("discover.by", &[("name", &song.uploaded_by)]).to_string(),
             (true, true) => String::new(),
         };
 
@@ -240,11 +243,17 @@ impl DiscoverView {
             )
             .when_some(download, |d, progress| {
                 let label = if progress.is_installing() {
-                    "Installing\u{2026}".to_string()
+                    t("discover.installing").to_string()
                 } else {
                     match progress.fraction() {
-                        Some(f) => format!("Downloading {}%", (f * 100.).round()),
-                        None => format!("Downloading {:.1} MB", progress.downloaded() as f64 / 1_048_576.),
+                        Some(f) => {
+                            t_with("discover.downloading_percent", &[("percent", &(f * 100.).round())]).to_string()
+                        }
+                        None => t_with(
+                            "discover.downloading_mb",
+                            &[("mb", &format!("{:.1}", progress.downloaded() as f64 / 1_048_576.))],
+                        )
+                        .to_string(),
                     }
                 };
                 d.child(
@@ -276,7 +285,7 @@ impl Render for DiscoverView {
                 div()
                     .flex()
                     .flex_col()
-                    .child(div().text_size(px(26.)).font_weight(gpui::FontWeight::BOLD).child("Discover"))
+                    .child(div().text_size(px(26.)).font_weight(gpui::FontWeight::BOLD).child(t("tab.discover")))
                     .child(
                         div()
                             .flex()
@@ -285,7 +294,7 @@ impl Render for DiscoverView {
                             .text_size(px(13.))
                             .text_color(c(theme::TEXT_MUTED))
                             .child(ui::icon(Icon::Server, px(13.), c(theme::TEXT_MUTED)))
-                            .child(server_name.clone().unwrap_or_else(|| "No song server".into())),
+                            .child(server_name.clone().map_or_else(|| t("discover.no_server"), SharedString::from)),
                     ),
             )
             .child(
@@ -300,15 +309,11 @@ impl Render for DiscoverView {
                 .flex()
                 .flex_col()
                 .items_center()
-                .child(ui::empty_state(
-                    Icon::Server,
-                    "Connect a song server",
-                    "Add a song server in Settings to browse and download charts right from the app.",
-                ))
+                .child(ui::empty_state(Icon::Server, t("discover.connect_title"), t("discover.connect_body")))
                 .child(
                     button("discover-setup")
                         .icon(Icon::Settings)
-                        .label("Set up server")
+                        .label(t("discover.set_up"))
                         .primary()
                         .on_click(cx.listener(|_, _, _, cx| cx.emit(DiscoverEvent::OpenSettings))),
                 )
@@ -336,10 +341,10 @@ impl Render for DiscoverView {
                             .gap_2()
                             .text_color(c(theme::DANGER))
                             .child(ui::icon(Icon::Alert, px(18.), c(theme::DANGER)))
-                            .child(div().text_size(px(14.)).child("Could not reach the song server")),
+                            .child(div().text_size(px(14.)).child(t("discover.unreachable"))),
                     )
                     .child(div().text_size(px(12.)).text_color(c(theme::TEXT_MUTED)).text_center().child(error.clone()))
-                    .child(button("discover-retry").label("Try again").compact().on_click(cx.listener(
+                    .child(button("discover-retry").label(t("common.try_again")).compact().on_click(cx.listener(
                         |this, _, _, cx| {
                             if this.results.is_empty() {
                                 this.refresh(Duration::ZERO, cx)
@@ -356,10 +361,11 @@ impl Render for DiscoverView {
                     .justify_center()
                     .text_color(c(theme::TEXT_MUTED))
                     .text_size(px(14.))
-                    .child("Loading\u{2026}")
+                    .child(t("common.loading"))
                     .into_any_element()
             } else if self.results.is_empty() {
-                ui::empty_state(Icon::Search, "Nothing found", "Try a different search.").into_any_element()
+                ui::empty_state(Icon::Search, t("discover.nothing_found"), t("discover.nothing_found_hint"))
+                    .into_any_element()
             } else if !self.exhausted {
                 div()
                     .py_4()
@@ -367,7 +373,7 @@ impl Render for DiscoverView {
                     .justify_center()
                     .child(
                         button("discover-more")
-                            .label("Load more")
+                            .label(t("discover.load_more"))
                             .on_click(cx.listener(|this, _, _, cx| this.load_more(cx))),
                     )
                     .into_any_element()
@@ -401,7 +407,7 @@ impl Render for DiscoverView {
                             .text_color(c(theme::TEXT_MUTED))
                             .hover(|s| s.bg(c(theme::SURFACE_HOVER)))
                     })
-                    .child(sort.label())
+                    .child(sort_label(sort))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if this.sort_by != sort {
                             this.sort_by = sort;
@@ -430,5 +436,15 @@ impl Render for DiscoverView {
                 .child(sort_chips)
             })
             .child(content)
+    }
+}
+
+fn sort_label(sort: SortBy) -> SharedString {
+    match sort {
+        SortBy::UploadedAt => t("discover.sort_newest"),
+        SortBy::Downloads => t("discover.sort_popular"),
+        SortBy::Title => t("discover.sort_title"),
+        SortBy::Artist => t("discover.sort_artist"),
+        SortBy::UploadedBy => t("discover.sort_charter"),
     }
 }

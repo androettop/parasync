@@ -24,15 +24,6 @@ pub enum Grade {
 impl Grade {
     pub const HITS: [Grade; 3] = [Grade::Perfect, Grade::Great, Grade::Good];
 
-    pub fn label(self) -> &'static str {
-        match self {
-            Grade::Perfect => "Perfect",
-            Grade::Great => "Great",
-            Grade::Good => "Good",
-            Grade::Miss => "Miss",
-        }
-    }
-
     fn points(self) -> u64 {
         match self {
             Grade::Perfect => 100,

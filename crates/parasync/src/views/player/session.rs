@@ -19,7 +19,11 @@ pub struct Loaded {
 impl Loaded {
     /// Parses a difficulty. Runs off the UI thread.
     pub fn load(song: &LocalSong, difficulty: usize, lane_order: &[String]) -> anyhow::Result<Self> {
-        let path = &song.difficulties.get(difficulty).ok_or_else(|| anyhow::anyhow!("this song has no charts"))?.chart;
+        let path = &song
+            .difficulties
+            .get(difficulty)
+            .ok_or_else(|| anyhow::anyhow!(crate::i18n::t("player.no_charts")))?
+            .chart;
         let rlrr = Rlrr::load(path)?;
         let chart = Chart::build(&rlrr, lane_order);
         Ok(Self { difficulty, rlrr: Arc::new(rlrr), chart: Arc::new(chart) })

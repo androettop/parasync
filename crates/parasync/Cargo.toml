@@ -18,6 +18,8 @@ log.workspace = true
 unicode-segmentation = "1.12"
 futures = "0.3"
 gpui = { package = "gpui-pre", version = "=0.3.12", default-features = false }
+sys-locale = "0.3"
+serde_yaml = "0.9"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.12", features = ["x11", "wayland"] }

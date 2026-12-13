@@ -1,5 +1,6 @@
 //! Application state shared by every screen.
 
+use crate::i18n::{error, t, t_count, t_with};
 use crate::platform::Paths;
 use gpui::{App, AppContext, Context, Entity, PathPromptOptions, SharedString, Task};
 use parasync_core::downloads::{self, Progress};
@@ -53,6 +54,7 @@ impl AppState {
     pub fn new(cx: &mut App) -> Entity<Self> {
         let paths = crate::platform::paths();
         let settings = Settings::load(&paths.settings);
+        crate::i18n::set_language(settings.language.as_deref());
         let records = RecordBook::load(&paths.records());
         cx.new(|cx| {
             let mut state = Self {
@@ -89,7 +91,7 @@ impl AppState {
                 this.scanning = false;
                 match result {
                     Ok(songs) => this.songs = songs.into_iter().map(Arc::new).collect(),
-                    Err(err) => this.show_error(format!("Could not read the library: {err:#}"), cx),
+                    Err(err) => this.show_error(error("toast.library_failed", &err), cx),
                 }
                 cx.notify();
             })
@@ -99,9 +101,14 @@ impl AppState {
 
     pub fn update_settings(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut Settings)) {
         let old_dir = self.songs_dir();
+        let old_language = self.settings.language.clone();
         f(&mut self.settings);
+        if self.settings.language != old_language {
+            crate::i18n::set_language(self.settings.language.as_deref());
+            cx.refresh_windows();
+        }
         if let Err(err) = self.settings.save(&self.paths.settings) {
-            self.show_error(format!("Could not save settings: {err:#}"), cx);
+            self.show_error(error("toast.settings_failed", &err), cx);
         }
         if self.songs_dir() != old_dir {
             self.rescan(cx);
@@ -114,7 +121,7 @@ impl AppState {
         let best = self.records.submit(song, difficulty, record);
         if best {
             if let Err(err) = self.records.save(&self.paths.records()) {
-                self.show_error(format!("Could not save the score: {err:#}"), cx);
+                self.show_error(error("toast.score_failed", &err), cx);
             }
             cx.notify();
         }
@@ -153,9 +160,9 @@ impl AppState {
         match library::delete(song) {
             Ok(()) => {
                 self.songs.retain(|s| s.key != song.key);
-                self.show_message(format!("Deleted \u{201c}{}\u{201d}", song.title), cx);
+                self.show_message(t_with("toast.deleted", &[("title", &song.title)]), cx);
             }
-            Err(err) => self.show_error(format!("Could not delete the song: {err:#}"), cx),
+            Err(err) => self.show_error(error("toast.delete_failed", &err), cx),
         }
     }
 
@@ -165,14 +172,14 @@ impl AppState {
             files: true,
             directories: false,
             multiple: true,
-            prompt: Some("Import songs".into()),
+            prompt: Some(t("dialog.import_songs")),
         });
         let root = self.songs_dir();
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = picked.await else {
                 return;
             };
-            this.update(cx, |this, cx| this.show_message("Importing\u{2026}", cx)).ok();
+            this.update(cx, |this, cx| this.show_message(t("toast.importing"), cx)).ok();
             let results = cx
                 .background_executor()
                 .spawn(async move {
@@ -193,8 +200,8 @@ impl AppState {
                 let installed: usize = results.iter().filter_map(|r| r.as_ref().ok()).map(Vec::len).sum();
                 let first_error = results.iter().find_map(|r| r.as_ref().err());
                 match (installed, first_error) {
-                    (0, Some(err)) => this.show_error(format!("Import failed: {err:#}"), cx),
-                    (n, _) => this.show_message(format!("Imported {n} song{}", if n == 1 { "" } else { "s" }), cx),
+                    (0, Some(err)) => this.show_error(error("toast.import_failed", &err), cx),
+                    (n, _) => this.show_message(t_count("toast.imported", n), cx),
                 }
                 this.rescan(cx);
             })
@@ -209,7 +216,7 @@ impl AppState {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some("Use this folder".into()),
+            prompt: Some(t("dialog.use_folder")),
         });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(mut paths))) = picked.await {
@@ -243,9 +250,9 @@ impl AppState {
             this.update(cx, |this, cx| {
                 this.downloads.remove(&song.id);
                 match result {
-                    Ok(_) => this.show_message(format!("\u{201c}{}\u{201d} is ready to play", song.title), cx),
+                    Ok(_) => this.show_message(t_with("toast.ready", &[("title", &song.title)]), cx),
                     Err(err) if err.to_string() == "cancelled" => {}
-                    Err(err) => this.show_error(format!("Download failed: {err:#}"), cx),
+                    Err(err) => this.show_error(error("toast.download_failed", &err), cx),
                 }
                 this.rescan(cx);
             })

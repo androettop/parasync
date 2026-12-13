@@ -11,6 +11,7 @@ mod panel;
 mod session;
 
 use crate::assets::Icon;
+use crate::i18n::{error, t};
 use crate::midi::{MidiHit, MidiHub};
 use crate::state::AppState;
 use crate::theme::{self, c};
@@ -135,9 +136,7 @@ impl PlayerView {
                     Ok(()) if first => this.start(cx),
                     Ok(()) => {}
                     Err(err) if first => this.error = Some(format!("{err:#}")),
-                    Err(err) => {
-                        this.state.update(cx, |s, cx| s.show_error(format!("Could not load the chart: {err:#}"), cx))
-                    }
+                    Err(err) => this.state.update(cx, |s, cx| s.show_error(error("player.chart_failed", &err), cx)),
                 }
                 this.apply_drum_volume();
                 this.sync_panel(cx);
@@ -431,11 +430,11 @@ impl PlayerView {
         let centered = || div().size_full().flex().items_center().justify_center();
         if let Some(err) = &self.error {
             return centered()
-                .child(ui::empty_state(Icon::Alert, "Could not play this song", err.clone()))
+                .child(ui::empty_state(Icon::Alert, t("player.play_failed"), err.clone()))
                 .into_any_element();
         }
         let Some(session) = &self.session else {
-            return centered().text_color(c(theme::TEXT_MUTED)).child("Loading song\u{2026}").into_any_element();
+            return centered().text_color(c(theme::TEXT_MUTED)).child(t("player.loading")).into_any_element();
         };
         let settings = self.settings(cx);
         div()

@@ -46,7 +46,8 @@ pub enum InputEvent {
 pub struct TextInput {
     focus_handle: FocusHandle,
     content: String,
-    placeholder: SharedString,
+    /// Called on every render, so it follows the interface language.
+    placeholder: fn() -> SharedString,
     multiline: bool,
     monospace: bool,
     selected_range: Range<usize>,
@@ -62,11 +63,11 @@ pub struct TextInput {
 impl EventEmitter<InputEvent> for TextInput {}
 
 impl TextInput {
-    pub fn new(placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
+    pub fn new(placeholder: fn() -> SharedString, cx: &mut Context<Self>) -> Self {
         Self {
             focus_handle: cx.focus_handle(),
             content: String::new(),
-            placeholder: placeholder.into(),
+            placeholder,
             multiline: false,
             monospace: false,
             selected_range: 0..0,
@@ -524,7 +525,7 @@ impl Element for TextElement {
         let font_size = style.font_size.to_pixels(window.rem_size());
         let line_height = window.line_height();
         let placeholder = input.content.is_empty();
-        let text = if placeholder { input.placeholder.to_string() } else { input.content.clone() };
+        let text = if placeholder { (input.placeholder)().to_string() } else { input.content.clone() };
         let color = if placeholder { theme::hex_hsla(theme::TEXT_FAINT, 1.) } else { style.color };
 
         let mut lines = Vec::new();

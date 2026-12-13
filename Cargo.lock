@@ -4283,6 +4283,8 @@ dependencies = [
  "log",
  "midir",
  "parasync-core",
+ "serde_yaml",
+ "sys-locale",
  "unicode-segmentation",
 ]
 

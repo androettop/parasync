@@ -2,6 +2,7 @@
 
 use super::{Close, PlayerView, Restart};
 use crate::assets::Icon;
+use crate::i18n::{t, t_count, t_with};
 use crate::theme::{self, c};
 use crate::ui::{self, button, chip};
 use gpui::{div, prelude::*, px, Context, Div, FontWeight};
@@ -9,6 +10,15 @@ use parasync_core::scoring::{rank, Grade, Stats};
 
 /// How long a judgement stays on screen, in seconds.
 const JUDGEMENT_SECONDS: f32 = 0.6;
+
+fn grade_label(grade: Grade) -> gpui::SharedString {
+    match grade {
+        Grade::Perfect => t("grade.perfect"),
+        Grade::Great => t("grade.great"),
+        Grade::Good => t("grade.good"),
+        Grade::Miss => t("grade.miss"),
+    }
+}
 
 fn grade_color(grade: Grade) -> u32 {
     match grade {
@@ -35,8 +45,13 @@ impl PlayerView {
             .flex()
             .justify_end()
             .gap_1()
-            .when(speed != 1.0, |d| d.child(chip(format!("{:.0}% speed", speed * 100.), theme::WARNING)))
-            .when(practice, |d| d.child(chip("Practice", theme::TEXT_MUTED)));
+            .when(speed != 1.0, |d| {
+                d.child(chip(
+                    t_with("player.speed_badge", &[("percent", &format!("{:.0}", speed * 100.))]),
+                    theme::WARNING,
+                ))
+            })
+            .when(practice, |d| d.child(chip(t("player.practice"), theme::TEXT_MUTED)));
 
         let score = session.judge().map(|judge| {
             let stats = judge.stats();
@@ -52,7 +67,7 @@ impl PlayerView {
                         .text_size(px(12.))
                         .text_color(c(theme::TEXT_MUTED))
                         .child(percent(stats.accuracy()))
-                        .when(stats.combo > 0, |d| d.child(format!("{} combo", stats.combo)))
+                        .when(stats.combo > 0, |d| d.child(t_with("player.combo", &[("count", &stats.combo)])))
                         .when(stats.multiplier() > 1, |d| {
                             d.child(
                                 div()
@@ -81,7 +96,7 @@ impl PlayerView {
                     .font_weight(FontWeight::EXTRA_BOLD)
                     .text_color(c(grade_color(grade)))
                     .opacity(1. - t * t)
-                    .child(grade.label()),
+                    .child(grade_label(grade)),
             ),
         )
     }
@@ -97,19 +112,18 @@ impl PlayerView {
             None => div()
                 .text_size(px(14.))
                 .text_color(c(theme::TEXT_MUTED))
-                .child(format!("{} notes played", session.chart.notes.len()))
+                .child(t_count("results.notes_played", session.chart.notes.len()))
                 .into_any_element(),
         };
         let note = match (finish.stats.is_some(), finish.saved, finish.new_best) {
-            (_, true, true) => Some(chip("New best!", theme::SUCCESS)),
-            (true, false, _) => Some(chip("Practice run \u{2014} not saved", theme::TEXT_MUTED)),
+            (_, true, true) => Some(chip(t("results.new_best"), theme::SUCCESS)),
+            (true, false, _) => Some(chip(t("results.not_saved"), theme::TEXT_MUTED)),
             _ => None,
         };
         let best = best.filter(|_| !finish.new_best).map(|best| {
-            div().text_size(px(12.)).text_color(c(theme::TEXT_FAINT)).child(format!(
-                "Best: {} \u{b7} {}",
-                ui::format_score(best.score),
-                percent(best.accuracy)
+            div().text_size(px(12.)).text_color(c(theme::TEXT_FAINT)).child(t_with(
+                "results.best",
+                &[("score", &ui::format_score(best.score)), ("accuracy", &percent(best.accuracy))],
             ))
         });
 
@@ -126,7 +140,7 @@ impl PlayerView {
                     .bg(c(theme::SURFACE))
                     .border_1()
                     .border_color(c(theme::BORDER))
-                    .child(div().text_size(px(22.)).font_weight(FontWeight::BOLD).child("Song complete"))
+                    .child(div().text_size(px(22.)).font_weight(FontWeight::BOLD).child(t("results.title")))
                     .child(body)
                     .children(note)
                     .children(best)
@@ -136,12 +150,12 @@ impl PlayerView {
                             .gap_3()
                             .child(
                                 button("finish-back")
-                                    .label("Back")
+                                    .label(t("common.back"))
                                     .on_click(cx.listener(|this, _, w, cx| this.close(&Close, w, cx))),
                             )
                             .child(
                                 button("finish-again")
-                                    .label("Play again")
+                                    .label(t("results.play_again"))
                                     .icon(Icon::Restart)
                                     .primary()
                                     .on_click(cx.listener(|this, _, w, cx| this.restart(&Restart, w, cx))),
@@ -185,10 +199,9 @@ fn score_summary(stats: &Stats) -> Div {
                         .child(
                             div().text_size(px(28.)).font_weight(FontWeight::BOLD).child(ui::format_score(stats.score)),
                         )
-                        .child(div().text_size(px(13.)).text_color(c(theme::TEXT_MUTED)).child(format!(
-                            "{} accuracy \u{b7} {} max combo",
-                            percent(accuracy),
-                            stats.max_combo
+                        .child(div().text_size(px(13.)).text_color(c(theme::TEXT_MUTED)).child(t_with(
+                            "results.summary",
+                            &[("accuracy", &percent(accuracy)), ("combo", &stats.max_combo)],
                         ))),
                 ),
         )
@@ -204,6 +217,6 @@ fn score_summary(stats: &Stats) -> Div {
                         .text_color(c(grade_color(grade)))
                         .child(count.to_string()),
                 )
-                .child(div().text_size(px(11.)).text_color(c(theme::TEXT_MUTED)).child(grade.label()))
+                .child(div().text_size(px(11.)).text_color(c(theme::TEXT_MUTED)).child(grade_label(grade)))
         })))
 }

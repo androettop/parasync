@@ -1,6 +1,7 @@
 //! Song server, gameplay, MIDI kit, lane order and library settings.
 
 use crate::assets::Icon;
+use crate::i18n::{error, t, LANGUAGES};
 use crate::state::AppState;
 use crate::theme::{self, c};
 use crate::ui::text_input::{InputEvent, TextInput};
@@ -27,20 +28,22 @@ impl SettingsView {
     pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
         let settings = state.read(cx).settings.clone();
         let server_name = cx.new(|cx| {
-            let mut input = TextInput::new("My song server", cx);
+            let mut input = TextInput::new(|| t("settings.server_name_placeholder"), cx);
             input.set_text(settings.server_name.clone(), cx);
             input
         });
         let server_domain = cx.new(|cx| {
-            let mut input = TextInput::new("sampleapi.com", cx);
+            let mut input = TextInput::new(|| "sampleapi.com".into(), cx);
             input.set_text(settings.server_domain.clone(), cx);
             input
         });
         let custom_yaml = cx.new(|cx| {
-            let mut input =
-                TextInput::new("display_name: My server\nname: my-server\nsearch_url: ~'https://\u{2026}'", cx)
-                    .multiline()
-                    .monospace();
+            let mut input = TextInput::new(
+                || "display_name: My server\nname: my-server\nsearch_url: ~'https://\u{2026}'".into(),
+                cx,
+            )
+            .multiline()
+            .monospace();
             input.set_text(settings.custom_yaml.clone(), cx);
             input
         });
@@ -87,7 +90,7 @@ impl SettingsView {
     fn save_server(&mut self, cx: &mut Context<Self>) {
         let draft = self.draft(cx);
         if let Err(err) = draft.repo_config() {
-            self.state.update(cx, |s, cx| s.show_error(format!("Check the server settings: {err:#}"), cx));
+            self.state.update(cx, |s, cx| s.show_error(error("toast.check_server", &err), cx));
             return;
         }
         self.state.update(cx, |s, cx| {
@@ -97,7 +100,7 @@ impl SettingsView {
                 settings.server_domain = draft.server_domain.clone();
                 settings.custom_yaml = draft.custom_yaml.clone();
             });
-            let message = if draft.repo_yaml().is_some() { "Song server saved" } else { "Song server removed" };
+            let message = if draft.repo_yaml().is_some() { t("toast.server_saved") } else { t("toast.server_removed") };
             s.show_message(message, cx);
         });
     }
@@ -115,7 +118,7 @@ impl SettingsView {
             || draft.custom_yaml != saved.custom_yaml;
         let validation = draft.repo_config().err().map(|e| format!("{e:#}"));
 
-        let tab = |id: &'static str, label: &'static str, mode: SourceMode, cx: &mut Context<Self>| {
+        let tab = |id: &'static str, label: SharedString, mode: SourceMode, cx: &mut Context<Self>| {
             let selected = self.source_mode == mode;
             div()
                 .id(id)
@@ -141,14 +144,14 @@ impl SettingsView {
                 .flex()
                 .flex_col()
                 .gap_3()
-                .child(field("Name", self.server_name.clone().into_any_element()))
-                .child(field("Domain", self.server_domain.clone().into_any_element()))
-                .child(hint("The domain of a server that implements the standard song API, without http://.")),
+                .child(field(t("settings.server_name"), self.server_name.clone().into_any_element()))
+                .child(field(t("settings.server_domain"), self.server_domain.clone().into_any_element()))
+                .child(hint(t("settings.server_domain_hint"))),
             SourceMode::Custom => div()
                 .flex()
                 .flex_col()
                 .gap_3()
-                .child(field("YAML configuration", self.custom_yaml.clone().into_any_element()))
+                .child(field(t("settings.yaml"), self.custom_yaml.clone().into_any_element()))
                 .child(
                     div()
                         .id("yaml-guide")
@@ -158,7 +161,7 @@ impl SettingsView {
                         .cursor_pointer()
                         .text_size(px(13.))
                         .text_color(c(theme::ACCENT))
-                        .child("How to write a configuration")
+                        .child(t("settings.yaml_guide"))
                         .child(ui::icon(Icon::ChevronRight, px(14.), c(theme::ACCENT)))
                         .on_click(|_, _, cx| crate::platform::open_url(cx, GUIDE_URL)),
                 ),
@@ -174,8 +177,8 @@ impl SettingsView {
                     .gap_1()
                     .rounded(theme::RADIUS_SM)
                     .bg(c(theme::BG))
-                    .child(tab("mode-compatible", "Standard server", SourceMode::Compatible, cx))
-                    .child(tab("mode-custom", "Custom YAML", SourceMode::Custom, cx)),
+                    .child(tab("mode-compatible", t("settings.mode_standard"), SourceMode::Compatible, cx))
+                    .child(tab("mode-custom", t("settings.mode_custom"), SourceMode::Custom, cx)),
             )
             .child(fields)
             .when_some(validation.filter(|_| dirty), |d, err| {
@@ -194,7 +197,7 @@ impl SettingsView {
                 div().flex().justify_end().child(
                     button("server-save")
                         .icon(Icon::Check)
-                        .label("Save server")
+                        .label(t("settings.save_server"))
                         .primary()
                         .compact()
                         .disabled(!dirty)
@@ -208,7 +211,7 @@ impl SettingsView {
         card()
             .child(self.stepper(
                 "speed",
-                "Note speed",
+                t("settings.note_speed"),
                 format!("{:.2}\u{d7}", s.note_speed),
                 |s| s.note_speed = (s.note_speed - 0.1).max(0.5),
                 |s| s.note_speed = (s.note_speed + 0.1).min(3.0),
@@ -217,7 +220,7 @@ impl SettingsView {
             .child(divider())
             .child(self.stepper(
                 "offset",
-                "Audio offset",
+                t("settings.audio_offset"),
                 format!("{:+} ms", s.audio_offset_ms),
                 |s| s.audio_offset_ms = (s.audio_offset_ms - 10).max(-500),
                 |s| s.audio_offset_ms = (s.audio_offset_ms + 10).min(500),
@@ -226,20 +229,54 @@ impl SettingsView {
             .child(divider())
             .child(self.stepper(
                 "lead-in",
-                "Count-in before the song",
+                t("settings.count_in"),
                 format!("{:.0} s", s.lead_in_seconds),
                 |s| s.lead_in_seconds = (s.lead_in_seconds - 1.).max(0.),
                 |s| s.lead_in_seconds = (s.lead_in_seconds + 1.).min(8.),
                 cx,
             ))
             .child(divider())
-            .child(self.switch("perspective", "3D highway", s.perspective, |s| s.perspective = !s.perspective, cx))
+            .child(self.switch(
+                "perspective",
+                t("settings.perspective"),
+                s.perspective,
+                |s| s.perspective = !s.perspective,
+                cx,
+            ))
             .child(divider())
-            .child(self.switch("beat-lines", "Beat lines", s.beat_lines, |s| s.beat_lines = !s.beat_lines, cx))
+            .child(self.switch(
+                "beat-lines",
+                t("settings.beat_lines"),
+                s.beat_lines,
+                |s| s.beat_lines = !s.beat_lines,
+                cx,
+            ))
             .child(divider())
-            .child(self.switch("effects", "Hit effects", s.hit_effects, |s| s.hit_effects = !s.hit_effects, cx))
+            .child(self.switch(
+                "effects",
+                t("settings.hit_effects"),
+                s.hit_effects,
+                |s| s.hit_effects = !s.hit_effects,
+                cx,
+            ))
             .child(divider())
-            .child(self.switch("mute", "Start with drums muted", s.mute_drums, |s| s.mute_drums = !s.mute_drums, cx))
+            .child(self.switch("mute", t("settings.mute_drums"), s.mute_drums, |s| s.mute_drums = !s.mute_drums, cx))
+    }
+
+    fn language_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let current = self.state.read(cx).settings.language.clone();
+        let system = (None, t("settings.language_system"));
+        let languages =
+            LANGUAGES.iter().map(|(code, _, name)| (Some(code.to_string()), SharedString::new_static(name)));
+        let options = std::iter::once(system).chain(languages).enumerate().map(|(i, (code, name))| {
+            button(("language", i)).label(name).compact().when(current == code, |b| b.primary()).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    let code = code.clone();
+                    this.update(cx, move |s| s.language = code);
+                },
+            ))
+        });
+        card().child(div().flex().flex_wrap().gap_2().p_3().children(options))
     }
 
     fn lanes_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -261,50 +298,49 @@ impl SettingsView {
                 .when(i > 0, |d| d.border_t_1().border_color(c(theme::BORDER)))
                 .child(div().w(px(20.)).text_size(px(12.)).text_color(c(theme::TEXT_FAINT)).child(format!("{}", i + 1)))
                 .child(div().size(px(12.)).rounded_full().bg(c(inst.color)))
-                .child(div().flex_1().text_size(px(14.)).child(inst.name))
+                .child(div().flex_1().text_size(px(14.)).child(crate::i18n::instrument(&class)))
                 .child(lane_move(SharedString::from(format!("up-{class}")), Icon::ChevronUp, up.clone(), &class, cx))
                 .child(lane_move(SharedString::from(format!("down-{class}")), Icon::ChevronDown, down, &class, cx))
         });
-        card()
-            .child(div().px_4().pt_3().pb_2().child(hint(
-                "Lanes appear left to right in this order. Songs only show the instruments they use. You can also rearrange lanes while playing.",
-            )))
-            .children(rows)
-            .child(
-                div()
-                    .flex()
-                    .justify_between()
-                    .px_2()
-                    .py_2()
-                    .border_t_1()
-                    .border_color(c(theme::BORDER))
-                    .child(
-                        button("lanes-more")
-                            .ghost()
-                            .compact()
-                            .label(if self.show_all_lanes { "Show fewer" } else { "Show all instruments" })
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.show_all_lanes = !this.show_all_lanes;
-                                cx.notify();
-                            })),
-                    )
-                    .child(
-                        button("lanes-reset")
-                            .ghost()
-                            .compact()
-                            .icon(Icon::Restart)
-                            .label("Reset")
-                            .disabled(preferred.is_empty())
-                            .on_click(cx.listener(|this, _, _, cx| this.update(cx, |s| s.lane_order.clear()))),
-                    ),
-            )
+        card().child(div().px_4().pt_3().pb_2().child(hint(t("settings.lanes_hint")))).children(rows).child(
+            div()
+                .flex()
+                .justify_between()
+                .px_2()
+                .py_2()
+                .border_t_1()
+                .border_color(c(theme::BORDER))
+                .child(
+                    button("lanes-more")
+                        .ghost()
+                        .compact()
+                        .label(if self.show_all_lanes {
+                            t("common.show_fewer")
+                        } else {
+                            t("common.show_all_instruments")
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.show_all_lanes = !this.show_all_lanes;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    button("lanes-reset")
+                        .ghost()
+                        .compact()
+                        .icon(Icon::Restart)
+                        .label(t("common.reset"))
+                        .disabled(preferred.is_empty())
+                        .on_click(cx.listener(|this, _, _, cx| this.update(cx, |s| s.lane_order.clear()))),
+                ),
+        )
     }
 
     fn library_section(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let dir = self.state.read(cx).songs_dir();
         card()
             .child(
-                setting_row("Library folder").child(
+                setting_row(t("settings.library_folder")).child(
                     div()
                         .max_w(px(260.))
                         .text_size(px(12.))
@@ -323,19 +359,25 @@ impl SettingsView {
                     .child(
                         button("settings-import")
                             .icon(Icon::Import)
-                            .label("Import .zip")
+                            .label(t("library.import_zip"))
                             .compact()
                             .on_click(cx.listener(|this, _, _, cx| this.state.update(cx, |s, cx| s.import_songs(cx)))),
                     )
                     .when(cfg!(not(target_os = "android")), |d| {
-                        d.child(button("settings-folder").icon(Icon::Folder).label("Change folder").compact().on_click(
-                            cx.listener(|this, _, _, cx| this.state.update(cx, |s, cx| s.choose_songs_dir(cx))),
-                        ))
+                        d.child(
+                            button("settings-folder")
+                                .icon(Icon::Folder)
+                                .label(t("settings.change_folder"))
+                                .compact()
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.state.update(cx, |s, cx| s.choose_songs_dir(cx))),
+                                ),
+                        )
                     })
                     .child(
                         button("settings-rescan")
                             .icon(Icon::Refresh)
-                            .label("Rescan")
+                            .label(t("settings.rescan"))
                             .compact()
                             .on_click(cx.listener(|this, _, _, cx| this.state.update(cx, |s, cx| s.rescan(cx)))),
                     ),
@@ -345,7 +387,7 @@ impl SettingsView {
     fn stepper(
         &self,
         id: &'static str,
-        label: &'static str,
+        label: SharedString,
         value: String,
         dec: fn(&mut Settings),
         inc: fn(&mut Settings),
@@ -362,7 +404,7 @@ impl SettingsView {
     fn switch(
         &self,
         id: &'static str,
-        label: &'static str,
+        label: SharedString,
         on: bool,
         flip: fn(&mut Settings),
         cx: &mut Context<Self>,
@@ -393,7 +435,7 @@ fn lane_move(
         .into_any_element()
 }
 
-fn field(label: &'static str, input: AnyElement) -> gpui::Div {
+fn field(label: SharedString, input: AnyElement) -> gpui::Div {
     div()
         .flex()
         .flex_col()
@@ -402,7 +444,7 @@ fn field(label: &'static str, input: AnyElement) -> gpui::Div {
         .child(input)
 }
 
-fn hint(text: &'static str) -> gpui::Div {
+fn hint(text: SharedString) -> gpui::Div {
     div().text_size(px(12.)).text_color(c(theme::TEXT_FAINT)).child(text)
 }
 
@@ -426,21 +468,28 @@ impl Render for SettingsView {
                             .flex_col()
                             .gap_3()
                             .child(
-                                div().text_size(px(26.)).font_weight(gpui::FontWeight::BOLD).pb_2().child("Settings"),
+                                div()
+                                    .text_size(px(26.))
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .pb_2()
+                                    .child(t("tab.settings")),
                             )
-                            .child(section_title("Song server"))
+                            .child(section_title(t("settings.song_server")))
                             .child(self.server_section(cx))
                             .child(div().h(px(8.)))
-                            .child(section_title("Gameplay"))
+                            .child(section_title(t("settings.language")))
+                            .child(self.language_section(cx))
+                            .child(div().h(px(8.)))
+                            .child(section_title(t("settings.gameplay")))
                             .child(self.gameplay_section(cx))
                             .child(div().h(px(8.)))
-                            .child(section_title("MIDI kit"))
+                            .child(section_title(t("common.midi_kit")))
                             .child(card().child(self.midi_map.clone()))
                             .child(div().h(px(8.)))
-                            .child(section_title("Lane order"))
+                            .child(section_title(t("common.lane_order")))
                             .child(self.lanes_section(cx))
                             .child(div().h(px(8.)))
-                            .child(section_title("Library"))
+                            .child(section_title(t("tab.library")))
                             .child(self.library_section(cx))
                             .child(
                                 div()
@@ -452,7 +501,7 @@ impl Render for SettingsView {
                                     .text_size(px(12.))
                                     .text_color(c(theme::TEXT_FAINT))
                                     .child(format!("ParaSync {}", env!("CARGO_PKG_VERSION")))
-                                    .child("Plays charts made for Paradiddle"),
+                                    .child(t("settings.footer")),
                             ),
                     ),
             ),

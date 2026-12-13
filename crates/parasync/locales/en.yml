@@ -1,0 +1,163 @@
+# English texts. Keys are shared by every language; `{name}` is replaced by a value.
+
+tab.library: Library
+tab.discover: Discover
+tab.settings: Settings
+
+common.back: Back
+common.cancel: Cancel
+common.delete: Delete
+common.done: Done
+common.lane_order: Lane order
+common.loading: Loading…
+common.midi_kit: MIDI kit
+common.reset: Reset
+common.show_all_instruments: Show all instruments
+common.show_fewer: Show fewer
+common.try_again: Try again
+
+sheet.charted_by: Charted by {name}
+sheet.choose_difficulty: Choose a difficulty
+sheet.delete_question: Delete this song from your device?
+
+library.search: Search your songs
+library.unknown_artist: Unknown artist
+library.scanning: Scanning…
+library.songs.one: "{count} song"
+library.songs.other: "{count} songs"
+library.import: Import
+library.import_zip: Import .zip
+library.empty_title: Your library is empty
+library.empty_body: Download songs from your song server or import .zip files with charts.
+library.discover_songs: Discover songs
+library.no_matches: No matches
+library.no_matches_hint: Try another title or artist.
+
+discover.search: Search songs, artists, charters
+discover.installed: Installed
+discover.artist_by: "{artist} · by {name}"
+discover.by: by {name}
+discover.installing: Installing…
+discover.downloading_percent: Downloading {percent}%
+discover.downloading_mb: Downloading {mb} MB
+discover.no_server: No song server
+discover.connect_title: Connect a song server
+discover.connect_body: Add a song server in Settings to browse and download charts right from the app.
+discover.set_up: Set up server
+discover.unreachable: Could not reach the song server
+discover.nothing_found: Nothing found
+discover.nothing_found_hint: Try a different search.
+discover.load_more: Load more
+discover.sort_newest: Newest
+discover.sort_popular: Popular
+discover.sort_title: Title
+discover.sort_artist: Artist
+discover.sort_charter: Charter
+
+toast.check_server: "Check the server settings: {error}"
+toast.delete_failed: "Could not delete the song: {error}"
+toast.deleted: Deleted “{title}”
+toast.download_failed: "Download failed: {error}"
+toast.import_failed: "Import failed: {error}"
+toast.imported.one: Imported {count} song
+toast.imported.other: Imported {count} songs
+toast.importing: Importing…
+toast.library_failed: "Could not read the library: {error}"
+toast.ready: “{title}” is ready to play
+toast.score_failed: "Could not save the score: {error}"
+toast.server_removed: Song server removed
+toast.server_saved: Song server saved
+toast.settings_failed: "Could not save settings: {error}"
+
+dialog.import_songs: Import songs
+dialog.use_folder: Use this folder
+
+settings.song_server: Song server
+settings.mode_standard: Standard server
+settings.mode_custom: Custom YAML
+settings.server_name: Name
+settings.server_name_placeholder: My song server
+settings.server_domain: Domain
+settings.server_domain_hint: The domain of a server that implements the standard song API, without http://.
+settings.yaml: YAML configuration
+settings.yaml_guide: How to write a configuration
+settings.save_server: Save server
+settings.language: Language
+settings.language_system: System
+settings.gameplay: Gameplay
+settings.note_speed: Note speed
+settings.audio_offset: Audio offset
+settings.count_in: Count-in before the song
+settings.perspective: 3D highway
+settings.beat_lines: Beat lines
+settings.hit_effects: Hit effects
+settings.mute_drums: Start with drums muted
+settings.lanes_hint: Lanes appear left to right in this order. Songs only show the instruments they use. You can also rearrange lanes while playing.
+settings.library_folder: Library folder
+settings.change_folder: Change folder
+settings.rescan: Rescan
+settings.footer: Plays charts made for Paradiddle
+
+midi.no_kit: No MIDI kit connected. Plug it in by USB or pair it as a Bluetooth MIDI device.
+midi.last_hit: "Last hit: {note} ({name}) → {target}"
+midi.not_mapped: not mapped
+midi.learn: Learn
+midi.hit_a_pad: Hit a pad…
+midi.default_map: Default kit map
+
+player.loading: Loading song…
+player.play_failed: Could not play this song
+player.chart_failed: "Could not load the chart: {error}"
+player.no_charts: This song has no charts
+player.practice: Practice
+player.speed_badge: "{percent}% speed"
+player.combo: "{count} combo"
+
+panel.shortcuts: S opens this panel · [ and ] change the speed
+panel.difficulty: Difficulty
+panel.timing: Timing
+panel.playback_speed: Playback speed
+panel.default_order: Default order
+
+grade.perfect: Perfect
+grade.great: Great
+grade.good: Good
+grade.miss: Miss
+
+results.title: Song complete
+results.summary: "{accuracy} accuracy · {combo} max combo"
+results.best: "Best: {score} · {accuracy}"
+results.new_best: New best!
+results.not_saved: Practice run — not saved
+results.notes_played.one: "{count} note played"
+results.notes_played.other: "{count} notes played"
+results.play_again: Play again
+
+instrument.BP_HiHat_C: Hi-Hat
+instrument.BP_Crash15_C: Crash 15"
+instrument.BP_Crash13_C: Crash 13"
+instrument.BP_Splash_C: Splash
+instrument.BP_Snare_C: Snare
+instrument.BP_Tom1_C: Tom 1
+instrument.BP_Tom2_C: Tom 2
+instrument.BP_Tom3_C: Tom 3
+instrument.BP_FloorTom_C: Floor Tom
+instrument.BP_FloorTom2_C: Floor Tom 2
+instrument.BP_Crash17_C: Crash 17"
+instrument.BP_Ride17_C: Ride 17"
+instrument.BP_Ride20_C: Ride 20"
+instrument.BP_China15_C: China
+instrument.BP_Cowbell_C: Cowbell
+instrument.BP_Tambourine1_C: Tambourine
+instrument.BP_Tambourine2_C: Tambourine 2
+instrument.BP_Triangle_C: Triangle
+instrument.BP_BongoH_C: Bongo High
+instrument.BP_BongoL_C: Bongo Low
+instrument.BP_Timpani1_C: Timpani 1
+instrument.BP_Timpani2_C: Timpani 2
+instrument.BP_Timpani3_C: Timpani 3
+instrument.BP_Gong_C: Gong
+instrument.BP_Glockenspiel_C: Glockenspiel
+instrument.BP_Xylophone_C: Xylophone
+instrument.BP_Marimba_C: Marimba
+instrument.BP_Kick_C: Kick

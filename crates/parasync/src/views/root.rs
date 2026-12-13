@@ -5,6 +5,7 @@ use super::library::{LibraryEvent, LibraryView};
 use super::player::{PlayerEvent, PlayerView};
 use super::settings::SettingsView;
 use crate::assets::{Icon, FONT_FAMILY};
+use crate::i18n::{t, t_with};
 use crate::state::AppState;
 use crate::theme::{self, c};
 use crate::ui::{self, button, cover, Variant};
@@ -25,11 +26,11 @@ enum Tab {
 impl Tab {
     const ALL: [Tab; 3] = [Tab::Library, Tab::Discover, Tab::Settings];
 
-    fn label(self) -> &'static str {
+    fn label(self) -> SharedString {
         match self {
-            Tab::Library => "Library",
-            Tab::Discover => "Discover",
-            Tab::Settings => "Settings",
+            Tab::Library => t("tab.library"),
+            Tab::Discover => t("tab.discover"),
+            Tab::Settings => t("tab.settings"),
         }
     }
 
@@ -123,7 +124,7 @@ impl Root {
             let selected = tab == self.tab;
             let color = if selected { c(theme::TEXT) } else { c(theme::TEXT_FAINT) };
             let mut item = div()
-                .id(SharedString::from(tab.label()))
+                .id(("tab", tab as usize))
                 .flex()
                 .flex_col()
                 .items_center()
@@ -221,7 +222,7 @@ impl Root {
             meta.push(ui::format_time(song.length));
         }
         if !song.creator.is_empty() {
-            meta.push(format!("Charted by {}", song.creator));
+            meta.push(t_with("sheet.charted_by", &[("name", &song.creator)]).to_string());
         }
 
         let records = &self.state.read(cx).records;
@@ -274,9 +275,9 @@ impl Root {
                         .flex_1()
                         .text_size(px(13.))
                         .text_color(c(theme::TEXT_MUTED))
-                        .child("Delete this song from your device?"),
+                        .child(t("sheet.delete_question")),
                 )
-                .child(button("sheet-cancel-delete").label("Cancel").compact().on_click(cx.listener(
+                .child(button("sheet-cancel-delete").label(t("common.cancel")).compact().on_click(cx.listener(
                     |this, _, _, cx| {
                         if let Some(sheet) = &mut this.sheet {
                             sheet.confirm_delete = false;
@@ -284,19 +285,23 @@ impl Root {
                         cx.notify();
                     },
                 )))
-                .child(button("sheet-confirm-delete").label("Delete").variant(Variant::Danger).compact().on_click(
-                    cx.listener(move |this, _, _, cx| {
-                        this.state.update(cx, |s, cx| s.delete_song(&song, cx));
-                        this.sheet = None;
-                        cx.notify();
-                    }),
-                ))
+                .child(
+                    button("sheet-confirm-delete")
+                        .label(t("common.delete"))
+                        .variant(Variant::Danger)
+                        .compact()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.state.update(cx, |s, cx| s.delete_song(&song, cx));
+                            this.sheet = None;
+                            cx.notify();
+                        })),
+                )
                 .into_any_element()
         } else {
             div()
                 .flex()
                 .justify_center()
-                .child(button("sheet-delete").icon(Icon::Trash).label("Delete").ghost().compact().on_click(
+                .child(button("sheet-delete").icon(Icon::Trash).label(t("common.delete")).ghost().compact().on_click(
                     cx.listener(|this, _, _, cx| {
                         if let Some(sheet) = &mut this.sheet {
                             sheet.confirm_delete = true;
@@ -335,7 +340,7 @@ impl Root {
             .flex()
             .flex_col()
             .gap_3()
-            .child(ui::section_title("Choose a difficulty"))
+            .child(ui::section_title(t("sheet.choose_difficulty")))
             .child(div().flex().flex_col().gap_2().children(difficulties))
             .child(delete_row);
 

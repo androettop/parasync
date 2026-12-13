@@ -4,6 +4,7 @@
 //! instruments of the song). "Learn" assigns the next pad that is hit.
 
 use crate::assets::Icon;
+use crate::i18n::{instrument, t, t_with};
 use crate::midi::{MidiHit, MidiHub};
 use crate::state::AppState;
 use crate::theme::{self, c};
@@ -66,18 +67,15 @@ impl MidiMapEditor {
         let hub = self.hub.read(cx);
         let devices = hub.devices();
         let (dot, text) = if devices.is_empty() {
-            (
-                theme::TEXT_FAINT,
-                "No MIDI kit connected. Plug it in by USB or pair it as a Bluetooth MIDI device.".to_string(),
-            )
+            (theme::TEXT_FAINT, t("midi.no_kit"))
         } else {
-            (theme::SUCCESS, devices.join(", "))
+            (theme::SUCCESS, devices.join(", ").into())
         };
         // Last pad hit, to find out which note a pad sends.
         let last = hub.last_hit().filter(|h| h.at.elapsed() < Duration::from_secs(4)).map(|hit| {
             let map = &self.state.read(cx).settings.midi_map;
-            let target = map.class_for(hit.note).map_or("not mapped".to_string(), instruments::display_name);
-            format!("Last hit: {} ({}) \u{2192} {}", hit.note, note_name(hit.note), target)
+            let target = map.class_for(hit.note).map_or(t("midi.not_mapped"), instrument);
+            t_with("midi.last_hit", &[("note", &hit.note), ("name", &note_name(hit.note)), ("target", &target)])
         });
         div()
             .flex()
@@ -130,11 +128,11 @@ impl MidiMapEditor {
             .py(px(8.))
             .when(index > 0, |d| d.border_t_1().border_color(c(theme::BORDER)))
             .child(div().size(px(12.)).flex_none().rounded_full().bg(c(style.color)))
-            .child(div().w(px(110.)).flex_none().text_size(px(14.)).truncate().child(instruments::display_name(class)))
+            .child(div().w(px(110.)).flex_none().text_size(px(14.)).truncate().child(instrument(class)))
             .child(div().flex_1().min_w_0().flex().flex_wrap().gap_1().children(chips))
             .child(
                 button(SharedString::from(format!("learn-{class}")))
-                    .label(if learning { "Hit a pad\u{2026}" } else { "Learn" })
+                    .label(if learning { t("midi.hit_a_pad") } else { t("midi.learn") })
                     .compact()
                     .when(learning, |b| b.primary())
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -179,7 +177,11 @@ impl Render for MidiMapEditor {
                             button("midi-more")
                                 .ghost()
                                 .compact()
-                                .label(if self.show_all { "Show fewer" } else { "Show all instruments" })
+                                .label(if self.show_all {
+                                    t("common.show_fewer")
+                                } else {
+                                    t("common.show_all_instruments")
+                                })
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.show_all = !this.show_all;
                                     cx.notify();
@@ -187,13 +189,16 @@ impl Render for MidiMapEditor {
                         )
                     }))
                     .child(
-                        button("midi-reset").ghost().compact().icon(Icon::Restart).label("Default kit map").on_click(
-                            cx.listener(|this, _, _, cx| {
+                        button("midi-reset")
+                            .ghost()
+                            .compact()
+                            .icon(Icon::Restart)
+                            .label(t("midi.default_map"))
+                            .on_click(cx.listener(|this, _, _, cx| {
                                 this.learning = None;
                                 this.state
                                     .update(cx, |s, cx| s.update_settings(cx, |s| s.midi_map = Default::default()));
-                            }),
-                        ),
+                            })),
                     ),
             )
     }
