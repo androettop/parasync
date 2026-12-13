@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.0](https://github.com/androettop/parasync/compare/app-v0.6.0...app-v0.7.0) (2026-12-13)
+
+### Features
+
+* **player:** light up the lane of every pad hit on the kit ([914d2ca](https://github.com/androettop/parasync/commit/914d2ca25e3e8b1141cd9e1234bf344cf40fe4aa))
+
 ## [0.6.0](https://github.com/androettop/parasync/compare/app-v0.5.2...app-v0.6.0) (2026-12-13)
 
 ### Features
