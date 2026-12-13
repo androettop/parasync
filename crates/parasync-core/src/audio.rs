@@ -88,7 +88,8 @@ pub struct AudioPlayer {
     shared: Arc<Shared>,
     commands: mpsc::Sender<Command>,
     has_drums: bool,
-    _stream: cpal::Stream,
+    /// Keeps the output thread, and with it the stream, alive until dropped.
+    _output: mpsc::Sender<()>,
 }
 
 impl AudioPlayer {
@@ -142,15 +143,8 @@ impl AudioPlayer {
             .name("audio-decoder".into())
             .spawn(move || Mixer::new(tracks, producer, decoder_shared, receiver).run())?;
 
-        let stream = match sample_format {
-            cpal::SampleFormat::I16 => build_stream::<i16>(&device, &config, shared.clone(), consumer),
-            cpal::SampleFormat::U16 => build_stream::<u16>(&device, &config, shared.clone(), consumer),
-            cpal::SampleFormat::I32 => build_stream::<i32>(&device, &config, shared.clone(), consumer),
-            _ => build_stream::<f32>(&device, &config, shared.clone(), consumer),
-        }?;
-        stream.play().context("starting audio output")?;
-
-        Ok(Self { shared, commands, has_drums, _stream: stream })
+        let output = spawn_output(device, config, sample_format, shared.clone(), consumer)?;
+        Ok(Self { shared, commands, has_drums, _output: output })
     }
 
     pub fn has_drums(&self) -> bool {
@@ -234,11 +228,53 @@ impl AudioPlayer {
     }
 }
 
+// The UI opens players on background threads.
+const _: () = {
+    const fn assert_send<T: Send>() {}
+    assert_send::<AudioPlayer>();
+};
+
 impl Drop for AudioPlayer {
     fn drop(&mut self) {
         self.shared.playing.store(false, SeqCst);
         let _ = self.commands.send(Command::Quit);
     }
+}
+
+/// Opens the output stream on its own thread: on some platforms a stream can not
+/// move between threads, while the player has to. The stream closes when the
+/// returned sender is dropped.
+fn spawn_output(
+    device: cpal::Device,
+    config: cpal::StreamConfig,
+    sample_format: cpal::SampleFormat,
+    shared: Arc<Shared>,
+    consumer: rtrb::Consumer<f32>,
+) -> Result<mpsc::Sender<()>> {
+    let (started_tx, started_rx) = mpsc::sync_channel(1);
+    let (stop_tx, stop_rx) = mpsc::channel::<()>();
+    std::thread::Builder::new().name("audio-output".into()).spawn(move || {
+        let stream = match sample_format {
+            cpal::SampleFormat::I16 => build_stream::<i16>(&device, &config, shared, consumer),
+            cpal::SampleFormat::U16 => build_stream::<u16>(&device, &config, shared, consumer),
+            cpal::SampleFormat::I32 => build_stream::<i32>(&device, &config, shared, consumer),
+            _ => build_stream::<f32>(&device, &config, shared, consumer),
+        }
+        .and_then(|stream| stream.play().context("starting audio output").map(|_| stream));
+        match stream {
+            Ok(stream) => {
+                let _ = started_tx.send(Ok(()));
+                // Returns once the player is dropped.
+                let _ = stop_rx.recv();
+                drop(stream);
+            }
+            Err(err) => {
+                let _ = started_tx.send(Err(err));
+            }
+        }
+    })?;
+    started_rx.recv().context("audio output thread stopped")??;
+    Ok(stop_tx)
 }
 
 fn build_stream<T>(
