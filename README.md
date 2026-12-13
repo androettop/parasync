@@ -17,6 +17,10 @@ The Android version is available in the [Google Play Store](https://play.google.
 - ⚡ Drum-focused highway with a 3D perspective, beat lines and hit effects.
 - 🥁 Every instrument Paradiddle charts can use: kick, snare, hi-hat, toms, crashes, chinas, splashes, rides, cowbell, tambourine, triangle, bongos, timpani, gong and mallet percussion.
 - ↔️ Lanes can be rearranged, from Settings or right from the player.
+- 🎹 MIDI kits over USB or Bluetooth: hits are scored and each difficulty keeps its best score. Every pad can be mapped to an instrument.
+- 🐢 Practice panel while playing (`S`): difficulty, playback speed without changing the pitch, timing and lane order.
+- ⏱️ Latency calibration for the screen and the kit.
+- 🌍 English and Spanish.
 - 🎧 Song and drum stems are mixed natively; mute the drums to play along.
 - 📂 Library with search, `.zip` import and covers.
 - 🌐 Browse and download songs from a song server. Use any server that implements the standard song API by typing its domain (for example `sampleapi.com`), or write your own [YAML configuration](https://gist.github.com/androettop/14209d11f2c3f0d16d19774c0c16f90e).
@@ -45,6 +49,10 @@ Android (needs the Android SDK and NDK, `rustup target add aarch64-linux-android
 scripts/build-android.sh            # preview APK, installs next to the store version
 scripts/build-android.sh release    # signed with PARASYNC_KEYSTORE, PARASYNC_KEYSTORE_PASSWORD, PARASYNC_KEY_ALIAS, PARASYNC_KEY_PASSWORD
 ```
+
+Translations live in `crates/parasync/locales`; `cargo test -p parasync` checks that every language has the same keys.
+
+Releases: add the version to `CHANGELOG.md` and push a tag such as `app-v0.5.0`; the release workflow publishes it with the builds of every platform.
 
 ## 📢 Disclaimer
 
