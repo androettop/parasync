@@ -108,6 +108,7 @@ impl PlayerView {
             _subscriptions: vec![cx.subscribe(&hub, |this, _, hit: &MidiHit, cx| this.on_midi_hit(*hit, cx))],
         };
         view.load(difficulty, cx);
+        crate::platform::keep_screen_on(true);
         view
     }
 
@@ -462,6 +463,12 @@ impl PlayerView {
             }))
             .children(self.render_judgement())
             .into_any_element()
+    }
+}
+
+impl Drop for PlayerView {
+    fn drop(&mut self) {
+        crate::platform::keep_screen_on(false);
     }
 }
 

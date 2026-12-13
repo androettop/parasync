@@ -26,6 +26,28 @@ impl Paths {
     }
 }
 
+/// Keeps the screen from sleeping, for songs played hands-free. Desktop
+/// screens stay on while audio plays, so only Android needs it.
+#[cfg(target_os = "android")]
+pub fn keep_screen_on(on: bool) {
+    use gpui_mobile::android::jni::{activity, with_env};
+    let result = with_env(|env| {
+        let activity = activity(env)?;
+        env.call_method(&activity, jni::jni_str!("keepScreenOn"), jni::jni_sig!("(Z)V"), &[jni::JValue::Bool(on)])
+            .map(|_| ())
+            .map_err(|e| {
+                env.exception_clear();
+                e.to_string()
+            })
+    });
+    if let Err(err) = result {
+        log::warn!("keep screen on: {err}");
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn keep_screen_on(_on: bool) {}
+
 #[cfg(target_os = "android")]
 pub fn paths() -> Paths {
     let app = gpui_mobile::android::jni::android_app();
