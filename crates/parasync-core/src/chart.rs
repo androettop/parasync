@@ -2,6 +2,7 @@
 
 use crate::instruments::{self, Instrument, KICK};
 use crate::song::Rlrr;
+use std::collections::HashMap;
 
 /// Lane index used for kick notes (drawn across the whole highway).
 pub const KICK_LANE: u16 = u16::MAX;
@@ -42,11 +43,17 @@ pub struct Chart {
 
 impl Chart {
     /// Builds a chart. `lane_order` is the user's preferred class order.
-    pub fn build(song: &Rlrr, lane_order: &[String]) -> Self {
+    pub fn build<'a>(song: &'a Rlrr, lane_order: &[String]) -> Self {
+        // Events name a kit piece; the kit says its class. Charts without a
+        // kit use the class in the name (`BP_Snare_C_1` -> `BP_Snare_C`).
+        let kit: HashMap<&str, &str> = song.instruments.iter().map(|i| (i.name.as_str(), i.class.as_str())).collect();
+        let class_of =
+            |name: &'a str| -> &'a str { kit.get(name).copied().unwrap_or_else(|| instruments::class_of(name)) };
+
         let mut classes: Vec<String> = Vec::new();
         let mut has_kick = false;
         for event in &song.events {
-            let class = instruments::class_of(&event.name);
+            let class = class_of(&event.name);
             if instruments::lookup(class).class == KICK {
                 has_kick = true;
             } else if !classes.iter().any(|c| c == class) {
@@ -60,7 +67,7 @@ impl Chart {
             .iter()
             .filter(|e| e.time.is_finite())
             .map(|e| {
-                let class = instruments::class_of(&e.name);
+                let class = class_of(&e.name);
                 let lane = if instruments::lookup(class).class == KICK {
                     KICK_LANE
                 } else {
@@ -145,7 +152,7 @@ fn beat_lines(song: &Rlrr, duration: f64) -> Vec<BeatLine> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::song::{BpmEvent, Event};
+    use crate::song::{BpmEvent, Event, KitPiece};
 
     fn event(name: &str, time: f64) -> Event {
         Event { name: name.into(), vel: 127.0, time }
@@ -173,5 +180,21 @@ mod tests {
         // 4s at 60bpm => beats at 0,1,2,3 plus half beats
         assert_eq!(chart.beats.iter().filter(|b| !b.half).count(), 4);
         assert!(chart.beats[0].downbeat);
+    }
+
+    #[test]
+    fn uses_the_kit_to_find_classes() {
+        let song = Rlrr {
+            instruments: vec![
+                KitPiece { name: "Snare Left".into(), class: "BP_Snare_C".into() },
+                KitPiece { name: "BP_Snare_C_2".into(), class: "BP_Snare_C".into() },
+            ],
+            events: vec![event("Snare Left", 1.0), event("BP_Snare_C_2", 2.0), event("BP_Ride17_C_1", 3.0)],
+            ..Default::default()
+        };
+        let chart = Chart::build(&song, &[]);
+        let classes: Vec<_> = chart.lanes.iter().map(|l| l.class.as_str()).collect();
+        assert_eq!(classes, ["BP_Snare_C", "BP_Ride17_C"]);
+        assert_eq!(chart.lane_counts(), vec![2, 1]);
     }
 }
