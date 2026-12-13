@@ -139,6 +139,32 @@ pub fn sort_lanes(classes: &mut [String], preferred: &[String]) {
     classes.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.cmp(b)));
 }
 
+/// The user's order completed with every known lane class (kick excluded).
+pub fn complete_order(preferred: &[String]) -> Vec<String> {
+    let mut all: Vec<String> = CATALOGUE.iter().filter(|i| i.class != KICK).map(|i| i.class.to_string()).collect();
+    for class in preferred {
+        if !all.contains(class) {
+            all.push(class.clone());
+        }
+    }
+    sort_lanes(&mut all, preferred);
+    all
+}
+
+/// Swaps two lane classes in the user's order and returns the new order.
+pub fn swap_lanes(preferred: &[String], a: &str, b: &str) -> Vec<String> {
+    let mut order = complete_order(preferred);
+    for class in [a, b] {
+        if !order.iter().any(|c| c == class) {
+            order.push(class.to_string());
+        }
+    }
+    let ia = order.iter().position(|c| c == a).expect("present");
+    let ib = order.iter().position(|c| c == b).expect("present");
+    order.swap(ia, ib);
+    order
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,5 +191,16 @@ mod tests {
         assert_eq!(lanes, ["BP_HiHat_C", "BP_Snare_C", "BP_Ride17_C"]);
         sort_lanes(&mut lanes, &["BP_Ride17_C".into()]);
         assert_eq!(lanes, ["BP_Ride17_C", "BP_HiHat_C", "BP_Snare_C"]);
+    }
+
+    #[test]
+    fn swapping_keeps_other_lanes() {
+        let order = swap_lanes(&[], "BP_Snare_C", "BP_HiHat_C");
+        assert_eq!(&order[..2], ["BP_Snare_C", "BP_Crash15_C"]);
+        assert_eq!(order.iter().position(|c| c == "BP_HiHat_C"), Some(4));
+        let mut lanes = vec!["BP_HiHat_C".to_string(), "BP_Snare_C".into(), "BP_Tom1_C".into()];
+        sort_lanes(&mut lanes, &order);
+        assert_eq!(lanes, ["BP_Snare_C", "BP_HiHat_C", "BP_Tom1_C"]);
+        assert_eq!(complete_order(&order).len(), CATALOGUE.len() - 1);
     }
 }

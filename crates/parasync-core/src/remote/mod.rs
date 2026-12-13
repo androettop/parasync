@@ -173,6 +173,12 @@ impl RepoConfig {
         };
         let text = |name: &str| -> Result<String> { Ok(expr::to_text(&get(name)?).trim().to_string()) };
         let cover = text("coverUrl")?;
+        let mut difficulties: Vec<String> = match get("difficulties")? {
+            Value::Array(items) => items.iter().map(expr::to_text).filter(|d| !d.is_empty()).collect(),
+            Value::String(s) => s.split(',').map(|d| d.trim().to_string()).filter(|d| !d.is_empty()).collect(),
+            _ => Vec::new(),
+        };
+        difficulties.sort_by_key(|d| crate::library::difficulty_rank(d));
         Ok(RemoteSong {
             id: text("id")?,
             uploaded_at: text("uploadedAt")?,
@@ -181,11 +187,7 @@ impl RepoConfig {
             artist: text("artist")?,
             downloads: expr::to_number(&get("downloads")?).max(0.0) as u64,
             cover_url: Some(cover).filter(|c| c.starts_with("http")),
-            difficulties: match get("difficulties")? {
-                Value::Array(items) => items.iter().map(expr::to_text).filter(|d| !d.is_empty()).collect(),
-                Value::String(s) => s.split(',').map(|d| d.trim().to_string()).filter(|d| !d.is_empty()).collect(),
-                _ => Vec::new(),
-            },
+            difficulties,
             download_url: text("downloadUrl")?,
         })
     }
