@@ -491,12 +491,13 @@ impl Render for PlayerView {
             .inset_0()
             .bg(c(theme::BG))
             .when_some(self.song.cover.clone(), |d, cover| {
-                d.child(img(cover).absolute().size_full().object_fit(ObjectFit::Cover).opacity(0.35))
+                d.child(img(cover).absolute().size_full().object_fit(ObjectFit::Cover).opacity(0.7))
             })
+            // Darker at the bottom, where the controls and the score are.
             .child(div().absolute().size_full().bg(gpui::linear_gradient(
                 180.,
-                gpui::linear_color_stop(theme::alpha(theme::BG, 0.82), 0.),
-                gpui::linear_color_stop(theme::alpha(theme::BG, 0.96), 0.7),
+                gpui::linear_color_stop(theme::alpha(theme::BG, 0.45), 0.),
+                gpui::linear_color_stop(theme::alpha(theme::BG, 0.8), 1.),
             )));
 
         let max_width = if landscape { f32::from(viewport.height) * 0.95 } else { f32::INFINITY };
