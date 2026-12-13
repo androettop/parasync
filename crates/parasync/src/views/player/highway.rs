@@ -439,7 +439,6 @@ fn paint_note(frame: &HighwayFrame, geo: &Geometry, note: &Note, now: f64, opaci
     // Notes lie flat on the highway: their size is set at the hit line, where they match the
     // receptors, and the geometry shrinks and foreshortens them with distance.
     let (u_px, z_px) = (1. / geo.half_width, geo.depth_per_pixel());
-    let border = |c: Hsla, a: f32| Hsla { a: a * alpha, ..lighten(c, 0.3) };
 
     if note.lane == KICK_LANE {
         let kick = color(0xff7a18, alpha);
@@ -467,8 +466,6 @@ fn paint_note(frame: &HighwayFrame, geo: &Geometry, note: &Note, now: f64, opaci
     let base = color(info.style.color, alpha);
     let u = geo.lane_u(lane);
     let lane_w = geo.lane_width(0.);
-    let blur = 12. * s;
-    let near = z < 0.55;
 
     let glow_near = |window: &mut Window, points: &[Point<Pixels>]| {
         if z < 0.55 {
