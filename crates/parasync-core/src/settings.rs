@@ -24,8 +24,12 @@ pub struct Settings {
     pub server_name: String,
     pub server_domain: String,
     pub custom_yaml: String,
-    /// Added to the audio clock; positive values move notes later.
-    pub audio_offset_ms: i32,
+    /// Delay of the screen: positive values draw the notes later.
+    #[serde(alias = "audio_offset_ms")]
+    pub video_offset_ms: i32,
+    /// Delay of the hits (MIDI kit and audio output): positive values judge
+    /// hits as if they were played earlier.
+    pub input_offset_ms: i32,
     /// Highway speed multiplier.
     pub note_speed: f32,
     /// Preferred lane order (instrument classes, left to right).
@@ -49,7 +53,8 @@ impl Default for Settings {
             server_name: String::new(),
             server_domain: String::new(),
             custom_yaml: String::new(),
-            audio_offset_ms: 0,
+            video_offset_ms: 0,
+            input_offset_ms: 0,
             note_speed: 1.0,
             lane_order: Vec::new(),
             perspective: true,
@@ -63,7 +68,20 @@ impl Default for Settings {
     }
 }
 
+/// Step of the offset controls, in milliseconds.
+pub const OFFSET_STEP: i32 = 5;
+/// Largest offset, in milliseconds.
+pub const MAX_OFFSET_MS: i32 = 500;
+
 impl Settings {
+    pub fn nudge_video_offset(&mut self, delta: i32) {
+        self.video_offset_ms = (self.video_offset_ms + delta).clamp(-MAX_OFFSET_MS, MAX_OFFSET_MS);
+    }
+
+    pub fn nudge_input_offset(&mut self, delta: i32) {
+        self.input_offset_ms = (self.input_offset_ms + delta).clamp(-MAX_OFFSET_MS, MAX_OFFSET_MS);
+    }
+
     pub fn load(path: &Path) -> Self {
         std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
     }

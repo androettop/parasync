@@ -9,7 +9,7 @@ use crate::theme::{self, c};
 use crate::ui::{button, card, divider, section_title, setting_row, stepper};
 use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, SharedString, Window};
 use parasync_core::instruments::{self, KICK};
-use parasync_core::settings::Settings;
+use parasync_core::settings::{Settings, OFFSET_STEP};
 
 impl PlayerView {
     /// Keeps the panel's MIDI map on the instruments of the current chart.
@@ -141,7 +141,7 @@ impl PlayerView {
     fn render_timing(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let speed = self.session.as_ref().map_or(1., |s| s.audio.speed());
         let settings = self.settings(cx);
-        let (note_speed, offset) = (settings.note_speed, settings.audio_offset_ms);
+        let (note_speed, video, input) = (settings.note_speed, settings.video_offset_ms, settings.input_offset_ms);
         card()
             .child(setting_row(t("panel.playback_speed")).child(stepper(
                 "panel-speed",
@@ -161,15 +161,18 @@ impl PlayerView {
                 }),
             )))
             .child(divider())
-            .child(setting_row(t("settings.audio_offset")).child(stepper(
-                "panel-offset",
-                format!("{offset:+} ms"),
-                cx.listener(|this, _, _, cx| {
-                    this.update_settings(cx, |s| s.audio_offset_ms = (s.audio_offset_ms - 10).max(-500))
-                }),
-                cx.listener(|this, _, _, cx| {
-                    this.update_settings(cx, |s| s.audio_offset_ms = (s.audio_offset_ms + 10).min(500))
-                }),
+            .child(setting_row(t("settings.video_offset")).child(stepper(
+                "panel-video-offset",
+                format!("{video:+} ms"),
+                cx.listener(|this, _, _, cx| this.update_settings(cx, |s| s.nudge_video_offset(-OFFSET_STEP))),
+                cx.listener(|this, _, _, cx| this.update_settings(cx, |s| s.nudge_video_offset(OFFSET_STEP))),
+            )))
+            .child(divider())
+            .child(setting_row(t("settings.input_offset")).child(stepper(
+                "panel-input-offset",
+                format!("{input:+} ms"),
+                cx.listener(|this, _, _, cx| this.update_settings(cx, |s| s.nudge_input_offset(-OFFSET_STEP))),
+                cx.listener(|this, _, _, cx| this.update_settings(cx, |s| s.nudge_input_offset(OFFSET_STEP))),
             )))
     }
 

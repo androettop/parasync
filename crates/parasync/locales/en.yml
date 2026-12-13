@@ -86,7 +86,10 @@ settings.language: Language
 settings.language_system: System
 settings.gameplay: Gameplay
 settings.note_speed: Note speed
-settings.audio_offset: Audio offset
+settings.video_offset: Video offset
+settings.input_offset: Hit offset
+settings.calibrate_hint: Sync audio, video and hits
+settings.calibrate: Calibrate
 settings.count_in: Count-in before the song
 settings.perspective: 3D highway
 settings.beat_lines: Beat lines
@@ -118,6 +121,20 @@ panel.difficulty: Difficulty
 panel.timing: Timing
 panel.playback_speed: Playback speed
 panel.default_order: Default order
+
+calibration.title: Calibrate latency
+calibration.step_hits: Hits
+calibration.step_video: Video
+calibration.hits_kit: Hit any pad of your kit right when you hear each click.
+calibration.hits_tap: No MIDI kit connected. Tap the circle or press Space right when you hear each click.
+calibration.progress: "{count} of {total} hits"
+calibration.measured: "Measured delay: {ms} ms"
+calibration.last_and_current: "Last hit: {last} ms · saved: {current} ms"
+calibration.current: "Saved: {current} ms"
+calibration.save: Use this delay
+calibration.saved: "Hit offset set to {ms} ms"
+calibration.video_hint: Change the video offset until the circle flashes exactly with each click.
+calibration.audio_failed: "Could not play the click: {error}"
 
 grade.perfect: Perfect
 grade.great: Great

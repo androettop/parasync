@@ -16,6 +16,7 @@ pub fn open(cx: &mut App) {
     assets::load_fonts(cx);
     ui::text_input::bind_keys(cx);
     views::player::bind_keys(cx);
+    views::calibration::bind_keys(cx);
     midi::MidiHub::init(cx);
 
     let bounds = Bounds::centered(None, size(px(1100.), px(760.)), cx);
@@ -26,7 +27,7 @@ pub fn open(cx: &mut App) {
         app_id: Some("parasync".into()),
         ..Default::default()
     };
-    if let Err(err) = cx.open_window(options, |_, cx| cx.new(views::root::Root::new)) {
+    if let Err(err) = cx.open_window(options, |window, cx| cx.new(|cx| views::root::Root::new(window, cx))) {
         log::error!("could not open the window: {err:#}");
         return;
     }

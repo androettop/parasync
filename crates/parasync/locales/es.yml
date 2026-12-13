@@ -86,7 +86,10 @@ settings.language: Idioma
 settings.language_system: Del sistema
 settings.gameplay: Juego
 settings.note_speed: Velocidad de notas
-settings.audio_offset: Desfase de audio
+settings.video_offset: Desfase de video
+settings.input_offset: Desfase de golpes
+settings.calibrate_hint: Sincronizar audio, video y golpes
+settings.calibrate: Calibrar
 settings.count_in: Cuenta antes de la canción
 settings.perspective: Pista en 3D
 settings.beat_lines: Líneas de compás
@@ -118,6 +121,20 @@ panel.difficulty: Dificultad
 panel.timing: Tiempo
 panel.playback_speed: Velocidad de reproducción
 panel.default_order: Orden por defecto
+
+calibration.title: Calibrar latencia
+calibration.step_hits: Golpes
+calibration.step_video: Video
+calibration.hits_kit: Golpea cualquier pad de tu batería justo cuando escuches cada click.
+calibration.hits_tap: No hay batería MIDI conectada. Toca el círculo o pulsa Espacio justo cuando escuches cada click.
+calibration.progress: "{count} de {total} golpes"
+calibration.measured: "Retraso medido: {ms} ms"
+calibration.last_and_current: "Último golpe: {last} ms · guardado: {current} ms"
+calibration.current: "Guardado: {current} ms"
+calibration.save: Usar este retraso
+calibration.saved: "Desfase de golpes: {ms} ms"
+calibration.video_hint: Cambia el desfase de video hasta que el círculo destelle justo con cada click.
+calibration.audio_failed: "No se pudo reproducir el click: {error}"
 
 grade.perfect: Perfecto
 grade.great: Genial

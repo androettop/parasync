@@ -160,10 +160,20 @@ impl PlayerView {
         cx.notify();
     }
 
-    /// Chart time at `instant`, including the user's audio offset.
-    fn chart_time_at(&self, instant: Instant, cx: &App) -> f64 {
-        let offset = self.settings(cx).audio_offset_ms as f64 / 1000.;
-        self.session.as_ref().map_or(0., |s| s.time_at(instant)) - offset
+    /// Chart time to draw at `instant`: the audio clock minus the delay of
+    /// the screen.
+    fn video_time_at(&self, instant: Instant, cx: &App) -> f64 {
+        self.time_at(instant) - self.settings(cx).video_offset_ms as f64 / 1000.
+    }
+
+    /// Chart time a hit received at `instant` was played at: the audio clock
+    /// minus the delay of the kit and the speakers.
+    fn hit_time_at(&self, instant: Instant, cx: &App) -> f64 {
+        self.time_at(instant) - self.settings(cx).input_offset_ms as f64 / 1000.
+    }
+
+    fn time_at(&self, instant: Instant) -> f64 {
+        self.session.as_ref().map_or(0., |s| s.time_at(instant))
     }
 
     fn is_playing(&self) -> bool {
@@ -190,7 +200,7 @@ impl PlayerView {
         let Some(class) = self.settings(cx).midi_map.class_for(hit.note).map(str::to_owned) else {
             return;
         };
-        let time = self.chart_time_at(hit.at, cx);
+        let time = self.hit_time_at(hit.at, cx);
         if let Some(judgement) = self.session.as_mut().and_then(|s| s.hit(&class, time)) {
             self.last_grade = Some((judgement.grade, Instant::now()));
         }
@@ -461,9 +471,10 @@ impl Render for PlayerView {
         let landscape = viewport.width > viewport.height * 1.15;
         let insets = window.insets().safe_area;
 
-        let time = self.chart_time_at(Instant::now(), cx);
+        let now = Instant::now();
+        let time = self.video_time_at(now, cx);
         if self.is_playing() {
-            self.advance(time, cx);
+            self.advance(self.hit_time_at(now, cx), cx);
             window.request_animation_frame();
         }
 

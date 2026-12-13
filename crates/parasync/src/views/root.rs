@@ -1,9 +1,10 @@
 //! Window root: navigation, song sheet, player overlay and toasts.
 
+use super::calibration::{CalibrationEvent, CalibrationView};
 use super::discover::{DiscoverEvent, DiscoverView};
 use super::library::{LibraryEvent, LibraryView};
 use super::player::{PlayerEvent, PlayerView};
-use super::settings::SettingsView;
+use super::settings::{SettingsEvent, SettingsView};
 use crate::assets::{Icon, FONT_FAMILY};
 use crate::i18n::{t, t_with};
 use crate::state::AppState;
@@ -56,21 +57,22 @@ pub struct Root {
     settings: Option<Entity<SettingsView>>,
     sheet: Option<SongSheet>,
     player: Option<Entity<PlayerView>>,
+    calibration: Option<Entity<CalibrationView>>,
     _subscriptions: Vec<Subscription>,
 }
 
 impl Root {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let state = AppState::new(cx);
         let library = cx.new(|cx| LibraryView::new(state.clone(), cx));
         let subscriptions = vec![
             cx.observe(&state, |_, _, cx| cx.notify()),
-            cx.subscribe(&library, |this, _, event: &LibraryEvent, cx| match event {
+            cx.subscribe_in(&library, window, |this, _, event: &LibraryEvent, window, cx| match event {
                 LibraryEvent::Open(song) => {
                     this.sheet = Some(SongSheet { song: song.clone(), confirm_delete: false });
                     cx.notify();
                 }
-                LibraryEvent::Discover => this.select(Tab::Discover, cx),
+                LibraryEvent::Discover => this.select(Tab::Discover, window, cx),
             }),
         ];
         Self {
@@ -81,26 +83,52 @@ impl Root {
             settings: None,
             sheet: None,
             player: None,
+            calibration: None,
             _subscriptions: subscriptions,
         }
     }
 
-    fn select(&mut self, tab: Tab, cx: &mut Context<Self>) {
+    fn select(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
         self.tab = tab;
         // Screens are created on first visit.
         match tab {
             Tab::Discover if self.discover.is_none() => {
                 let view = cx.new(|cx| DiscoverView::new(self.state.clone(), cx));
-                self._subscriptions.push(cx.subscribe(&view, |this, _, event: &DiscoverEvent, cx| match event {
-                    DiscoverEvent::OpenSettings => this.select(Tab::Settings, cx),
-                }));
+                self._subscriptions.push(cx.subscribe_in(
+                    &view,
+                    window,
+                    |this, _, event: &DiscoverEvent, window, cx| match event {
+                        DiscoverEvent::OpenSettings => this.select(Tab::Settings, window, cx),
+                    },
+                ));
                 self.discover = Some(view);
             }
             Tab::Settings if self.settings.is_none() => {
-                self.settings = Some(cx.new(|cx| SettingsView::new(self.state.clone(), cx)));
+                let view = cx.new(|cx| SettingsView::new(self.state.clone(), cx));
+                self._subscriptions.push(cx.subscribe_in(
+                    &view,
+                    window,
+                    |this, _, event: &SettingsEvent, window, cx| match event {
+                        SettingsEvent::Calibrate => this.calibrate(window, cx),
+                    },
+                ));
+                self.settings = Some(view);
             }
             _ => {}
         }
+        cx.notify();
+    }
+
+    fn calibrate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.new(|cx| CalibrationView::new(self.state.clone(), cx));
+        self._subscriptions.push(cx.subscribe(&view, |this, _, event: &CalibrationEvent, cx| match event {
+            CalibrationEvent::Closed => {
+                this.calibration = None;
+                cx.notify();
+            }
+        }));
+        window.focus(&view.focus_handle(cx), cx);
+        self.calibration = Some(view);
         cx.notify();
     }
 
@@ -134,7 +162,7 @@ impl Root {
                 .text_size(px(11.))
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(color)
-                .on_click(cx.listener(move |this, _, _, cx| this.select(tab, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.select(tab, window, cx)))
                 .child(
                     div()
                         .flex()
@@ -475,6 +503,7 @@ impl Render for Root {
             .child(shell)
             .children(sheet)
             .children(self.player.clone().map(|player| div().absolute().inset_0().child(player)))
+            .children(self.calibration.clone().map(|view| div().absolute().inset_0().child(view)))
             .children(toast)
     }
 }

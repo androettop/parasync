@@ -9,7 +9,7 @@ use crate::ui::{self, button, card, divider, section_title, setting_row, stepper
 use crate::views::midi_map::MidiMapEditor;
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, SharedString, Subscription, Window};
 use parasync_core::instruments;
-use parasync_core::settings::{Settings, SourceMode};
+use parasync_core::settings::{Settings, SourceMode, OFFSET_STEP};
 
 const GUIDE_URL: &str = "https://gist.github.com/androettop/14209d11f2c3f0d16d19774c0c16f90e";
 
@@ -23,6 +23,13 @@ pub struct SettingsView {
     midi_map: Entity<MidiMapEditor>,
     _subscriptions: Vec<Subscription>,
 }
+
+pub enum SettingsEvent {
+    /// Open the latency calibration.
+    Calibrate,
+}
+
+impl gpui::EventEmitter<SettingsEvent> for SettingsView {}
 
 impl SettingsView {
     pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
@@ -219,12 +226,27 @@ impl SettingsView {
             ))
             .child(divider())
             .child(self.stepper(
-                "offset",
-                t("settings.audio_offset"),
-                format!("{:+} ms", s.audio_offset_ms),
-                |s| s.audio_offset_ms = (s.audio_offset_ms - 10).max(-500),
-                |s| s.audio_offset_ms = (s.audio_offset_ms + 10).min(500),
+                "video-offset",
+                t("settings.video_offset"),
+                format!("{:+} ms", s.video_offset_ms),
+                |s| s.nudge_video_offset(-OFFSET_STEP),
+                |s| s.nudge_video_offset(OFFSET_STEP),
                 cx,
+            ))
+            .child(divider())
+            .child(self.stepper(
+                "input-offset",
+                t("settings.input_offset"),
+                format!("{:+} ms", s.input_offset_ms),
+                |s| s.nudge_input_offset(-OFFSET_STEP),
+                |s| s.nudge_input_offset(OFFSET_STEP),
+                cx,
+            ))
+            .child(divider())
+            .child(setting_row(t("settings.calibrate_hint")).child(
+                button("calibrate").label(t("settings.calibrate")).compact().on_click(cx.listener(|_, _, _, cx| {
+                    cx.emit(SettingsEvent::Calibrate);
+                })),
             ))
             .child(divider())
             .child(self.stepper(
