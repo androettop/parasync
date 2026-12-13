@@ -1,12 +1,22 @@
 name: release
 
-# Every push to master is analysed by semantic-release: `feat` commits publish a
-# minor version, `fix` and `perf` a patch, and breaking changes a major one.
+# Every push to master that changes the app is analysed by semantic-release:
+# `feat` commits publish a minor version, `fix` and `perf` a patch, and breaking
+# changes a major one; other types publish nothing.
 # The version, changelog and tag are created first, then every platform build is
 # attached to the release. Running it by hand with a tag rebuilds that release.
 on:
   push:
     branches: [master]
+    # Only changes to the app itself can publish a version.
+    paths:
+      - "crates/**"
+      - "vendor/**"
+      - "android/**"
+      - "packaging/**"
+      - "scripts/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
   workflow_dispatch:
     inputs:
       tag:

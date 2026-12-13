@@ -3,9 +3,23 @@ name: ci
 on:
   push:
     branches: [master]
-    paths-ignore: ["**.md", "docs/**"]
+    paths:
+      - "crates/**"
+      - "vendor/**"
+      - "android/**"
+      - "scripts/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/ci.yml"
   pull_request:
-    paths-ignore: ["**.md", "docs/**"]
+    paths:
+      - "crates/**"
+      - "vendor/**"
+      - "android/**"
+      - "scripts/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/ci.yml"
   workflow_dispatch:
 
 # A newer push to the same branch cancels the checks still running.
