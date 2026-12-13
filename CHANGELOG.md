@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.5.1](https://github.com/androettop/parasync/compare/app-v0.5.0...app-v0.5.1) (2026-12-13)
+
+### Bug Fixes
+
+* **audio:** build on macOS, where the output stream can not change threads ([1e5cfc0](https://github.com/androettop/parasync/commit/1e5cfc08c1efa7e94567206e438d4f238ae7568c))
+
 ## [0.5.0](https://github.com/androettop/parasync/compare/app-v0.4.9...app-v0.5.0) (2026-12-13)
 
 ### Features
