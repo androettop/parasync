@@ -4,6 +4,9 @@
 //!   becomes the hit offset used for scoring.
 //! - Video: a flash pulses on every click; the player moves the video offset
 //!   until the flash and the click happen together.
+//!
+//! Before the first song it is offered once, with a way to skip it; closing
+//! it then starts the song.
 
 use crate::assets::Icon;
 use crate::i18n::{error, t, t_with};
@@ -40,6 +43,8 @@ enum Step {
 
 pub struct CalibrationView {
     state: Entity<AppState>,
+    /// Opened before the first song: closing it starts the song.
+    before_song: bool,
     audio: Option<AudioPlayer>,
     error: Option<SharedString>,
     step: Step,
@@ -60,7 +65,7 @@ impl Focusable for CalibrationView {
 }
 
 impl CalibrationView {
-    pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
+    pub fn new(state: Entity<AppState>, before_song: bool, cx: &mut Context<Self>) -> Self {
         let path = state.read(cx).paths.cache.join("click.wav");
         let load = cx.spawn(async move |this, cx| {
             let audio = cx
@@ -87,6 +92,7 @@ impl CalibrationView {
         let hub = MidiHub::global(cx);
         Self {
             state,
+            before_song,
             audio: None,
             error: None,
             step: Step::Hits,
@@ -310,7 +316,22 @@ impl Render for CalibrationView {
                             .ghost()
                             .on_click(cx.listener(|this, _, w, cx| this.close(&Close, w, cx))),
                     )
-                    .child(div().text_size(px(18.)).font_weight(gpui::FontWeight::BOLD).child(t("calibration.title"))),
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(18.))
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .child(t("calibration.title")),
+                    )
+                    .when(self.before_song, |d| {
+                        d.child(
+                            button("calibration-skip")
+                                .label(t("calibration.skip"))
+                                .ghost()
+                                .compact()
+                                .on_click(cx.listener(|this, _, w, cx| this.close(&Close, w, cx))),
+                        )
+                    }),
             )
             .child(
                 div().flex().justify_center().px_4().pt_4().pb(insets.bottom + px(24.)).child(
@@ -321,8 +342,22 @@ impl Render for CalibrationView {
                         .flex_col()
                         .items_center()
                         .gap_4()
+                        .when(self.before_song, |d| d.child(hint(t("calibration.first_song"))))
                         .child(self.render_tabs(cx))
-                        .child(body),
+                        .child(body)
+                        .when(self.before_song, |d| {
+                            d.child(
+                                button("calibration-start")
+                                    .label(t("calibration.start_song"))
+                                    .icon(Icon::Play)
+                                    .primary()
+                                    .on_click(cx.listener(|this, _, w, cx| {
+                                        // Keep a measurement that was not saved yet.
+                                        this.save_hits(cx);
+                                        this.close(&Close, w, cx);
+                                    })),
+                            )
+                        }),
                 ),
             )
     }

@@ -135,6 +135,9 @@ calibration.save: Usar este retraso
 calibration.saved: "Desfase de golpes: {ms} ms"
 calibration.video_hint: Cambia el desfase de video hasta que el círculo destelle justo con cada click.
 calibration.audio_failed: "No se pudo reproducir el click: {error}"
+calibration.first_song: Antes de tu primera canción, sincronicemos ParaSync con tus parlantes, tu pantalla y tu batería. Lleva un minuto y puedes hacerlo luego desde Ajustes.
+calibration.skip: Omitir
+calibration.start_song: Empezar la canción
 
 grade.perfect: Perfecto
 grade.great: Genial

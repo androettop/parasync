@@ -30,6 +30,8 @@ pub struct Settings {
     /// Delay of the hits (MIDI kit and audio output): positive values judge
     /// hits as if they were played earlier.
     pub input_offset_ms: i32,
+    /// The latency calibration was offered (done or skipped).
+    pub calibration_offered: bool,
     /// Highway speed multiplier.
     pub note_speed: f32,
     /// Preferred lane order (instrument classes, left to right).
@@ -55,6 +57,7 @@ impl Default for Settings {
             custom_yaml: String::new(),
             video_offset_ms: 0,
             input_offset_ms: 0,
+            calibration_offered: false,
             note_speed: 1.0,
             lane_order: Vec::new(),
             perspective: true,

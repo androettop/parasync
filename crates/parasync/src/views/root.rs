@@ -58,6 +58,8 @@ pub struct Root {
     sheet: Option<SongSheet>,
     player: Option<Entity<PlayerView>>,
     calibration: Option<Entity<CalibrationView>>,
+    /// Song to play once the first-time calibration closes.
+    pending_song: Option<(Arc<LocalSong>, usize)>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -84,6 +86,7 @@ impl Root {
             sheet: None,
             player: None,
             calibration: None,
+            pending_song: None,
             _subscriptions: subscriptions,
         }
     }
@@ -109,7 +112,7 @@ impl Root {
                     &view,
                     window,
                     |this, _, event: &SettingsEvent, window, cx| match event {
-                        SettingsEvent::Calibrate => this.calibrate(window, cx),
+                        SettingsEvent::Calibrate => this.calibrate(false, window, cx),
                     },
                 ));
                 self.settings = Some(view);
@@ -119,12 +122,18 @@ impl Root {
         cx.notify();
     }
 
-    fn calibrate(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let view = cx.new(|cx| CalibrationView::new(self.state.clone(), cx));
-        self._subscriptions.push(cx.subscribe(&view, |this, _, event: &CalibrationEvent, cx| match event {
-            CalibrationEvent::Closed => {
-                this.calibration = None;
-                cx.notify();
+    fn calibrate(&mut self, before_song: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let view = cx.new(|cx| CalibrationView::new(self.state.clone(), before_song, cx));
+        self._subscriptions.push(cx.subscribe_in(&view, window, |this, _, event: &CalibrationEvent, window, cx| {
+            match event {
+                CalibrationEvent::Closed => {
+                    this.calibration = None;
+                    this.state.update(cx, |s, cx| s.update_settings(cx, |s| s.calibration_offered = true));
+                    match this.pending_song.take() {
+                        Some((song, difficulty)) => this.play(song, difficulty, window, cx),
+                        None => cx.notify(),
+                    }
+                }
             }
         }));
         window.focus(&view.focus_handle(cx), cx);
@@ -133,6 +142,12 @@ impl Root {
     }
 
     fn play(&mut self, song: Arc<LocalSong>, difficulty: usize, window: &mut Window, cx: &mut Context<Self>) {
+        // Before the first song, offer to calibrate.
+        if !self.state.read(cx).settings.calibration_offered {
+            self.sheet = None;
+            self.pending_song = Some((song, difficulty));
+            return self.calibrate(true, window, cx);
+        }
         let player = cx.new(|cx| PlayerView::new(self.state.clone(), song, difficulty, cx));
         self._subscriptions.push(cx.subscribe(&player, |this, _, event: &PlayerEvent, cx| match event {
             PlayerEvent::Closed => {

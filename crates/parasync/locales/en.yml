@@ -135,6 +135,9 @@ calibration.save: Use this delay
 calibration.saved: "Hit offset set to {ms} ms"
 calibration.video_hint: Change the video offset until the circle flashes exactly with each click.
 calibration.audio_failed: "Could not play the click: {error}"
+calibration.first_song: Before your first song, let's sync ParaSync with your speakers, screen and kit. It takes a minute, and you can do it later from Settings.
+calibration.skip: Skip
+calibration.start_song: Start the song
 
 grade.perfect: Perfect
 grade.great: Great
