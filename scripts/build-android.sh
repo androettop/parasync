@@ -13,7 +13,10 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 jni="$root/android/app/src/main/jniLibs"
 
 cd "$root"
+rm -rf "$jni"
 cargo ndk -t arm64-v8a -P 26 -o "$jni" build -p parasync --lib --release
+# Only the app library is loaded; dependency cdylibs are statically linked into it.
+find "$jni" -name '*.so' ! -name 'libparasync.so' -delete
 
 cd "$root/android"
 task="assemble$(tr '[:lower:]' '[:upper:]' <<<"${variant:0:1}")${variant:1}"
