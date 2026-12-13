@@ -24,8 +24,23 @@ pub struct Metadata {
 pub struct AudioFiles {
     pub song_tracks: Vec<String>,
     pub drum_tracks: Vec<String>,
+    /// Where the chart starts in the audio: the audio at `time + offset`
+    /// plays with the chart at `time`. See [`AudioFiles::offset_seconds`].
     #[serde(deserialize_with = "flexible_f64")]
     pub calibration_offset: f64,
+}
+
+impl AudioFiles {
+    /// The calibration offset in seconds. Charts store seconds, but some
+    /// older tools wrote milliseconds; no real offset is ten seconds long.
+    pub fn offset_seconds(&self) -> f64 {
+        let offset = self.calibration_offset;
+        if offset.abs() >= 10.0 {
+            offset / 1000.0
+        } else {
+            offset
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -54,12 +69,22 @@ pub struct BpmEvent {
     pub time_signature: Option<(u32, u32)>,
 }
 
+/// A piece of the drum kit; events refer to it by `name`.
+#[derive(Debug, Clone, Deserialize)]
+pub struct KitPiece {
+    /// Instance name, e.g. `BP_Snare_C_1`.
+    pub name: String,
+    /// Instrument class, e.g. `BP_Snare_C`.
+    pub class: String,
+}
+
 /// Full chart.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Rlrr {
     pub recording_metadata: Metadata,
     pub audio_file_data: AudioFiles,
+    pub instruments: Vec<KitPiece>,
     pub events: Vec<Event>,
     pub bpm_events: Vec<BpmEvent>,
 }
@@ -154,5 +179,14 @@ mod tests {
             assert_eq!(song.events[1].time, 2.0);
             assert_eq!(song.bpm_events[0].bpm, 120.0);
         }
+    }
+
+    #[test]
+    fn calibration_offset_in_seconds() {
+        let offset = |calibration_offset| AudioFiles { calibration_offset, ..Default::default() }.offset_seconds();
+        assert_eq!(offset(0.25), 0.25);
+        assert_eq!(offset(-1.5), -1.5);
+        // Older tools wrote milliseconds.
+        assert_eq!(offset(120.0), 0.12);
     }
 }

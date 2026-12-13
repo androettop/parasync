@@ -36,6 +36,9 @@ pub struct Session {
     pub chart: Arc<Chart>,
     rlrr: Arc<Rlrr>,
     pub audio: AudioPlayer,
+    /// Seconds of audio before the chart starts (the chart's calibration
+    /// offset). Everything outside this file works in chart time.
+    audio_offset: f64,
     /// Score of the run; exists once a MIDI kit is in use.
     judge: Option<Arc<Judge>>,
     /// The run counts for records: started at the beginning, at normal
@@ -50,6 +53,7 @@ impl Session {
             song,
             difficulty: loaded.difficulty,
             chart: loaded.chart,
+            audio_offset: loaded.rlrr.audio_file_data.offset_seconds(),
             rlrr: loaded.rlrr,
             audio,
             judge: None,
@@ -71,15 +75,15 @@ impl Session {
 
     /// Plays from the start, after `lead_in` seconds of count-in.
     pub fn start(&mut self, lead_in: f64, scoring: bool) {
-        self.audio.seek(-lead_in);
+        self.audio.seek(self.audio_offset - lead_in);
         self.audio.play();
         self.ranked = self.audio.speed() == 1.0;
         self.judge = scoring.then(|| Arc::new(Judge::new(&self.chart, 0.0, self.audio.speed())));
     }
 
-    /// Jumps to `time` (song seconds). The run no longer counts for records.
+    /// Jumps to `time` (chart seconds). The run no longer counts for records.
     pub fn seek(&mut self, time: f64) {
-        self.audio.seek(time);
+        self.audio.seek(time + self.audio_offset);
         self.restart_judge(time);
     }
 
@@ -93,16 +97,17 @@ impl Session {
 
     /// Switches to another difficulty at the same song position.
     pub fn switch(&mut self, loaded: Loaded) -> anyhow::Result<()> {
+        let now = self.audio.position() - self.audio_offset;
         if loaded.rlrr.audio_file_data != self.rlrr.audio_file_data {
             let audio = open_audio(&self.song, &loaded.rlrr)?;
+            self.audio_offset = loaded.rlrr.audio_file_data.offset_seconds();
             audio.set_speed(self.audio.speed());
-            audio.seek(self.audio.position());
+            audio.seek(now + self.audio_offset);
             if self.audio.is_playing() {
                 audio.play();
             }
             self.audio = audio;
         }
-        let now = self.audio.position();
         self.difficulty = loaded.difficulty;
         self.rlrr = loaded.rlrr;
         self.chart = loaded.chart;
@@ -123,9 +128,9 @@ impl Session {
         }
     }
 
-    /// Song time that was playing at `instant`.
+    /// Chart time that was playing at `instant`.
     pub fn time_at(&self, instant: Instant) -> f64 {
-        self.audio.position_at(instant)
+        self.audio.position_at(instant) - self.audio_offset
     }
 
     /// Marks the notes that went by unplayed.
