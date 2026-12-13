@@ -248,8 +248,10 @@ pub fn setting_row(label: impl Into<SharedString>) -> Div {
         .justify_between()
         .gap_3()
         .px_4()
+        .py_2()
         .min_h(px(56.))
-        .child(div().text_size(px(15.)).child(label.into()))
+        // Long labels wrap; the control on the right keeps its size.
+        .child(div().flex_1().min_w_0().text_size(px(15.)).child(label.into()))
 }
 
 /// Line between the rows of a card.
@@ -266,12 +268,13 @@ pub fn stepper(
 ) -> Div {
     div()
         .flex()
+        .flex_none()
         .items_center()
-        .gap_2()
+        .gap_1()
         .child(button(SharedString::from(format!("{id}-dec"))).icon(Icon::Minus).compact().on_click(decrease))
         .child(
             div()
-                .w(px(70.))
+                .w(px(68.))
                 .flex()
                 .justify_center()
                 .text_size(px(14.))

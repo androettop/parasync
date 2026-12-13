@@ -89,7 +89,7 @@ impl MidiMapEditor {
                     .items_center()
                     .gap_2()
                     .child(div().size(px(8.)).flex_none().rounded_full().bg(c(dot)))
-                    .child(div().text_size(px(13.)).text_color(c(theme::TEXT_MUTED)).child(text)),
+                    .child(div().flex_1().min_w_0().text_size(px(13.)).text_color(c(theme::TEXT_MUTED)).child(text)),
             )
             .children(last.map(|t| div().text_size(px(12.)).text_color(c(theme::CYAN)).child(t)))
     }

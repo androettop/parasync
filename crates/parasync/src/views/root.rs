@@ -517,8 +517,9 @@ impl Render for Root {
             .text_color(c(theme::TEXT))
             .child(shell)
             .children(sheet)
-            .children(self.player.clone().map(|player| div().absolute().inset_0().child(player)))
-            .children(self.calibration.clone().map(|view| div().absolute().inset_0().child(view)))
+            // Full screen layers block the touches meant for the screens below.
+            .children(self.player.clone().map(|player| div().absolute().inset_0().occlude().child(player)))
+            .children(self.calibration.clone().map(|view| div().absolute().inset_0().occlude().child(view)))
             .children(toast)
     }
 }

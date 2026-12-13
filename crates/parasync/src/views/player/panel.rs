@@ -7,7 +7,7 @@ use crate::assets::Icon;
 use crate::i18n::{instrument, t};
 use crate::theme::{self, c};
 use crate::ui::{button, card, divider, section_title, setting_row, stepper};
-use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, SharedString, Window};
+use gpui::{div, prelude::*, px, AnyElement, Context, MouseButton, Window};
 use parasync_core::instruments::{self, KICK};
 use parasync_core::settings::{Settings, OFFSET_STEP};
 
@@ -226,25 +226,15 @@ impl PlayerView {
                     .into_any_element()
             })
             .collect();
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .child(
-                div()
-                    .id(SharedString::from("panel-lanes"))
-                    .overflow_x_scroll()
-                    .child(div().flex().gap_2().children(cards)),
-            )
-            .child(
-                div().flex().justify_end().child(
-                    button("panel-lanes-reset")
-                        .label(t("panel.default_order"))
-                        .icon(Icon::Restart)
-                        .ghost()
-                        .compact()
-                        .on_click(cx.listener(|this, _, _, cx| this.reset_lanes(cx))),
-                ),
-            )
+        div().flex().flex_col().gap_2().child(div().flex().flex_wrap().gap_2().children(cards)).child(
+            div().flex().justify_end().child(
+                button("panel-lanes-reset")
+                    .label(t("panel.default_order"))
+                    .icon(Icon::Restart)
+                    .ghost()
+                    .compact()
+                    .on_click(cx.listener(|this, _, _, cx| this.reset_lanes(cx))),
+            ),
+        )
     }
 }
