@@ -206,8 +206,12 @@ impl PlayerView {
         let Some(class) = self.settings(cx).midi_map.class_for(hit.note).map(str::to_owned) else {
             return;
         };
-        let time = self.hit_time_at(hit.at, cx);
-        if let Some(judgement) = self.session.as_mut().and_then(|s| s.hit(&class, time)) {
+        let (time, shown) = (self.hit_time_at(hit.at, cx), self.video_time_at(hit.at, cx));
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        session.light_pad(&class, shown);
+        if let Some(judgement) = session.hit(&class, time) {
             self.last_grade = Some((judgement.grade, Instant::now()));
         }
     }
@@ -465,6 +469,7 @@ impl PlayerView {
                 effects: settings.hit_effects,
                 max_width,
                 judge: session.judge().cloned(),
+                pad_hits: session.pad_hits().to_vec(),
                 stats: self.stats.highway.clone(),
             }))
             .children(self.render_judgement())

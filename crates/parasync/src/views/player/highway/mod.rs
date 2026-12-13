@@ -12,6 +12,7 @@ mod geometry;
 mod stamp;
 
 use super::debug::HighwayStats;
+use super::session::PadHit;
 use crate::assets::FONT_FAMILY;
 use crate::theme;
 use backdrop::Backdrop;
@@ -47,6 +48,8 @@ pub struct HighwayFrame {
     pub max_width: f32,
     /// Hits from a MIDI kit. Without it every note plays itself.
     pub judge: Option<Arc<Judge>>,
+    /// Recent pads hit on the kit, which light up their lanes.
+    pub pad_hits: Vec<PadHit>,
     /// Filled in after painting, for the debug overlay.
     pub stats: Rc<Cell<HighwayStats>>,
 }
@@ -270,9 +273,10 @@ fn paint_highway(
     let chart = &frame.chart;
     let now = frame.time;
     let hits = &recent_hits(frame, now);
+    let lit = &lit_lanes(frame, hits);
 
     if frame.effects {
-        paint_lane_flashes(frame, geo, stamps, hits, now, p);
+        paint_lane_flashes(frame, geo, stamps, lit, now, p);
     }
     if frame.beat_lines {
         for beat in chart.beats_between(now, now + geo.lookahead) {
@@ -288,8 +292,8 @@ fn paint_highway(
             p.quad(fill(rect(geo.center - half, geo.y(z) - t / 2., half * 2., t), color(0xffffff, alpha * fade)));
         }
     }
-    paint_hit_line(frame, geo, hits, now, p);
-    paint_receptors(frame, geo, stamps, hits, now, p);
+    paint_hit_line(frame, geo, lit, now, p);
+    paint_receptors(frame, geo, stamps, lit, now, p);
 
     // Notes, far to near so closer ones overlap, clipped to the highway so
     // notes entering at the far end don't poke out above it.
@@ -360,22 +364,38 @@ fn recent_hits(frame: &HighwayFrame, now: f64) -> Vec<Note> {
         .collect()
 }
 
-/// How much of the hit effect of the last hit on `lane` is left, from 1 to 0.
-fn flash(frame: &HighwayFrame, hits: &[Note], lane: u16, now: f64, seconds: f64) -> f32 {
-    hits.iter()
+/// Lanes to light up: every pad hit on a kit, played note or not, or
+/// without a kit the notes playing themselves.
+fn lit_lanes(frame: &HighwayFrame, hits: &[Note]) -> Vec<PadHit> {
+    if frame.judge.is_some() || !frame.pad_hits.is_empty() {
+        return frame.pad_hits.clone();
+    }
+    hits.iter().map(|note| PadHit { lane: note.lane, time: note.time }).collect()
+}
+
+/// How much of the flash of the last hit on `lane` is left, from 1 to 0.
+fn flash(frame: &HighwayFrame, lit: &[PadHit], lane: u16, now: f64, seconds: f64) -> f32 {
+    lit.iter()
         .rev()
-        .find(|n| n.lane == lane)
-        .map(|n| 1. - ((now - n.time) / seconds).min(1.) as f32)
+        .find(|hit| hit.lane == lane && hit.time <= now)
+        .map(|hit| 1. - ((now - hit.time) / seconds).min(1.) as f32)
         .filter(|_| frame.effects)
         .unwrap_or(0.)
 }
 
-fn paint_lane_flashes(frame: &HighwayFrame, geo: &Geometry, stamps: &Stamps, hits: &[Note], now: f64, p: &mut Painter) {
+fn paint_lane_flashes(
+    frame: &HighwayFrame,
+    geo: &Geometry,
+    stamps: &Stamps,
+    lit: &[PadHit],
+    now: f64,
+    p: &mut Painter,
+) {
     // The flash is the same shape on every lane, leaning with it.
     let end = 0.55;
     let (bottom, top) = (geo.y(0.), geo.y(end));
     for (lane, info) in frame.chart.lanes.iter().enumerate() {
-        let left = flash(frame, hits, lane as u16, now, EFFECT_SECONDS);
+        let left = flash(frame, lit, lane as u16, now, EFFECT_SECONDS);
         if left <= 0. {
             continue;
         }
@@ -386,8 +406,8 @@ fn paint_lane_flashes(frame: &HighwayFrame, geo: &Geometry, stamps: &Stamps, hit
     }
 }
 
-fn paint_hit_line(frame: &HighwayFrame, geo: &Geometry, hits: &[Note], now: f64, p: &mut Painter) {
-    let kick_flash = flash(frame, hits, KICK_LANE, now, 0.25);
+fn paint_hit_line(frame: &HighwayFrame, geo: &Geometry, lit: &[PadHit], now: f64, p: &mut Painter) {
+    let kick_flash = flash(frame, lit, KICK_LANE, now, 0.25);
     let left = geo.x(-1., 0.);
     let width = geo.x(1., 0.) - left;
     let line_h = 3. + kick_flash * 3.;
@@ -413,10 +433,10 @@ fn paint_hit_line(frame: &HighwayFrame, geo: &Geometry, hits: &[Note], now: f64,
     ));
 }
 
-fn paint_receptors(frame: &HighwayFrame, geo: &Geometry, stamps: &Stamps, hits: &[Note], now: f64, p: &mut Painter) {
+fn paint_receptors(frame: &HighwayFrame, geo: &Geometry, stamps: &Stamps, lit: &[PadHit], now: f64, p: &mut Painter) {
     for (lane, info) in frame.chart.lanes.iter().enumerate() {
         let base = color(info.style.color, 1.);
-        let flash = flash(frame, hits, lane as u16, now, 0.2);
+        let flash = flash(frame, lit, lane as u16, now, 0.2);
         let pad = stamps.pad(info.style.shape);
         let u = geo.lane_u(lane);
         let (center, map) = (geo.point(u, 0.), geo.local(u, 0.));

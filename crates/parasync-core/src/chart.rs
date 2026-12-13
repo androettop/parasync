@@ -104,6 +104,22 @@ impl Chart {
         &self.beats[range(&self.beats, from, to, |b| b.time)]
     }
 
+    /// Lane a pad of `class` lights up: the lane of that class or, for a
+    /// cymbal missing from the chart, one of the same family (as the judge
+    /// counts it). `None` when the chart has no such lane.
+    pub fn lane_of(&self, class: &str) -> Option<u16> {
+        if instruments::lookup(class).class == KICK {
+            return self.has_kick.then_some(KICK_LANE);
+        }
+        let exact = self.lanes.iter().position(|l| l.class == class);
+        let similar = || {
+            let cymbal = instruments::lookup(class).shape == instruments::Shape::Cymbal;
+            let family = instruments::family(class);
+            self.lanes.iter().position(|l| cymbal && instruments::family(&l.class) == family)
+        };
+        exact.or_else(similar).map(|lane| lane as u16)
+    }
+
     /// Notes per lane, useful for summaries.
     pub fn lane_counts(&self) -> Vec<usize> {
         let mut counts = vec![0; self.lanes.len()];
@@ -180,6 +196,20 @@ mod tests {
         // 4s at 60bpm => beats at 0,1,2,3 plus half beats
         assert_eq!(chart.beats.iter().filter(|b| !b.half).count(), 4);
         assert!(chart.beats[0].downbeat);
+    }
+
+    #[test]
+    fn finds_the_lane_of_a_pad() {
+        let song = Rlrr {
+            events: vec![event("BP_Snare_C_1", 1.0), event("BP_Crash15_C_1", 2.0), event("BP_Kick_C_1", 3.0)],
+            ..Default::default()
+        };
+        let chart = Chart::build(&song, &[]);
+        let lane = |class| chart.lane_of(class).map(|l| chart.lanes.get(l as usize).map_or("kick", |l| &l.class));
+        assert_eq!(lane("BP_Snare_C"), Some("BP_Snare_C"));
+        assert_eq!(lane("BP_Crash17_C"), Some("BP_Crash15_C"));
+        assert_eq!(lane("BP_Kick_C"), Some("kick"));
+        assert_eq!(lane("BP_Tom1_C"), None);
     }
 
     #[test]

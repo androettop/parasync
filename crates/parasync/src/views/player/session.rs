@@ -30,6 +30,16 @@ impl Loaded {
     }
 }
 
+/// A pad of the kit played at `time`, on the clock of the screen.
+#[derive(Clone, Copy)]
+pub struct PadHit {
+    pub lane: u16,
+    pub time: f64,
+}
+
+/// How long pad hits are kept for their effects.
+const PAD_HIT_MEMORY: f64 = 1.;
+
 pub struct Session {
     pub song: Arc<LocalSong>,
     pub difficulty: usize,
@@ -41,6 +51,8 @@ pub struct Session {
     pub audio_offset: f64,
     /// Score of the run; exists once a MIDI kit is in use.
     judge: Option<Arc<Judge>>,
+    /// Recent pad hits, played notes or not.
+    pad_hits: Vec<PadHit>,
     /// The run counts for records: started at the beginning, at normal
     /// speed, without seeking or changing difficulty.
     ranked: bool,
@@ -57,6 +69,7 @@ impl Session {
             rlrr: loaded.rlrr,
             audio,
             judge: None,
+            pad_hits: Vec::new(),
             ranked: false,
         })
     }
@@ -69,6 +82,18 @@ impl Session {
         self.judge.as_ref()
     }
 
+    pub fn pad_hits(&self) -> &[PadHit] {
+        &self.pad_hits
+    }
+
+    /// Remembers a pad hit so its lane lights up, whether it played a note or not.
+    pub fn light_pad(&mut self, class: &str, time: f64) {
+        if let Some(lane) = self.chart.lane_of(class) {
+            self.pad_hits.retain(|hit| (time - hit.time).abs() < PAD_HIT_MEMORY);
+            self.pad_hits.push(PadHit { lane, time });
+        }
+    }
+
     pub fn is_ranked(&self) -> bool {
         self.ranked
     }
@@ -79,6 +104,7 @@ impl Session {
         self.audio.play();
         self.ranked = self.audio.speed() == 1.0;
         self.judge = scoring.then(|| Arc::new(Judge::new(&self.chart, 0.0, self.audio.speed())));
+        self.pad_hits.clear();
     }
 
     /// Jumps to `time` (chart seconds). The run no longer counts for records.
@@ -123,6 +149,7 @@ impl Session {
 
     fn restart_judge(&mut self, from: f64) {
         self.ranked = false;
+        self.pad_hits.clear();
         if self.judge.is_some() {
             self.judge = Some(Arc::new(Judge::new(&self.chart, from, self.audio.speed())));
         }
