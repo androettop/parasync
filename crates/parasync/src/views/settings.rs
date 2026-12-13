@@ -7,7 +7,7 @@ use crate::theme::{self, c};
 use crate::ui::text_input::{InputEvent, TextInput};
 use crate::ui::{self, button, card, divider, section_title, setting_row, stepper, toggle};
 use crate::views::midi_map::MidiMapEditor;
-use gpui::{div, prelude::*, px, AnyElement, Context, Entity, SharedString, Subscription, Window};
+use gpui::{div, prelude::*, px, AnyElement, Context, Entity, ScrollHandle, SharedString, Subscription, Window};
 use parasync_core::instruments;
 use parasync_core::settings::{Settings, SourceMode, OFFSET_STEP};
 
@@ -21,6 +21,8 @@ pub struct SettingsView {
     source_mode: SourceMode,
     show_all_lanes: bool,
     midi_map: Entity<MidiMapEditor>,
+    /// Kept here so the position survives while a full screen view covers this one.
+    scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -65,6 +67,7 @@ impl SettingsView {
             }));
         }
         Self {
+            scroll: ScrollHandle::new(),
             state,
             server_name,
             server_domain,
@@ -474,7 +477,7 @@ impl Render for SettingsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let insets = window.insets().safe_area;
         div().size_full().pt(insets.top).child(
-            div().id("settings-scroll").size_full().overflow_y_scroll().child(
+            div().id("settings-scroll").size_full().overflow_y_scroll().track_scroll(&self.scroll).child(
                 div()
                     .w_full()
                     .flex()

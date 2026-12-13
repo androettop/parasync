@@ -6,7 +6,9 @@ use crate::state::AppState;
 use crate::theme::{self, c};
 use crate::ui::text_input::{InputEvent, TextInput};
 use crate::ui::{self, button, cover};
-use gpui::{div, prelude::*, px, Context, Entity, EventEmitter, SharedString, Subscription, Task, Window};
+use gpui::{
+    div, prelude::*, px, Context, Entity, EventEmitter, ScrollHandle, SharedString, Subscription, Task, Window,
+};
 use parasync_core::remote::{RemoteSong, RepoConfig, SearchParams, SortBy};
 use std::time::Duration;
 
@@ -28,6 +30,8 @@ pub struct DiscoverView {
     /// Server config the current results came from.
     config_yaml: Option<String>,
     search_task: Option<Task<()>>,
+    /// Kept here so the position survives while a full screen view covers this one.
+    scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -53,6 +57,7 @@ impl DiscoverView {
             state,
             search,
             sort_by: SortBy::UploadedAt,
+            scroll: ScrollHandle::new(),
             results: Vec::new(),
             page: 1,
             loading: false,
@@ -385,6 +390,7 @@ impl Render for DiscoverView {
                 .id("discover-results")
                 .flex_1()
                 .overflow_y_scroll()
+                .track_scroll(&self.scroll)
                 .child(div().flex().flex_col().gap_2().pb(px(24.)).children(rows).child(footer))
                 .into_any_element()
         };

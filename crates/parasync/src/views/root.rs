@@ -488,6 +488,17 @@ impl Root {
 impl Render for Root {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let wide = window.viewport_size().width >= theme::WIDE;
+        let root = div().size_full().relative().font_family(FONT_FAMILY).bg(c(theme::BG)).text_color(c(theme::TEXT));
+        let toast = self.render_toast(wide, window, cx);
+
+        // A full screen view hides everything below it, so nothing below is
+        // drawn: the player would otherwise lay out the library on every frame.
+        let full_screen = (self.calibration.clone().map(|view| view.into_any_element()))
+            .or_else(|| self.player.clone().map(|view| view.into_any_element()));
+        if let Some(view) = full_screen {
+            return root.child(view).children(toast);
+        }
+
         let screen: AnyElement = match self.tab {
             Tab::Library => self.library.clone().into_any_element(),
             Tab::Discover => {
@@ -507,19 +518,6 @@ impl Render for Root {
             .when(!wide, |d| d.child(self.render_nav(false, window, cx)));
 
         let sheet = self.sheet.as_ref().map(|sheet| self.render_sheet(sheet, wide, window, cx));
-        let toast = self.render_toast(wide, window, cx);
-
-        div()
-            .size_full()
-            .relative()
-            .font_family(FONT_FAMILY)
-            .bg(c(theme::BG))
-            .text_color(c(theme::TEXT))
-            .child(shell)
-            .children(sheet)
-            // Full screen layers block the touches meant for the screens below.
-            .children(self.player.clone().map(|player| div().absolute().inset_0().occlude().child(player)))
-            .children(self.calibration.clone().map(|view| div().absolute().inset_0().occlude().child(view)))
-            .children(toast)
+        root.child(shell).children(sheet).children(toast)
     }
 }

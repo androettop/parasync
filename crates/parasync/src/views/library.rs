@@ -7,7 +7,8 @@ use crate::theme::{self, c};
 use crate::ui::text_input::{InputEvent, TextInput};
 use crate::ui::{self, button, cover};
 use gpui::{
-    div, prelude::*, px, uniform_list, Context, Entity, EventEmitter, Pixels, SharedString, Subscription, Window,
+    div, prelude::*, px, uniform_list, Context, Entity, EventEmitter, Pixels, SharedString, Subscription,
+    UniformListScrollHandle, Window,
 };
 use parasync_core::library::LocalSong;
 use std::sync::Arc;
@@ -20,6 +21,8 @@ pub enum LibraryEvent {
 pub struct LibraryView {
     state: Entity<AppState>,
     search: Entity<TextInput>,
+    /// Kept here so the position survives while a full screen view covers this one.
+    scroll: UniformListScrollHandle,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -35,7 +38,7 @@ impl LibraryView {
             cx.observe(&state, |_, _, cx| cx.notify()),
             cx.subscribe(&search, |_, _, _: &InputEvent, cx| cx.notify()),
         ];
-        Self { state, search, _subscriptions: subscriptions }
+        Self { state, search, scroll: UniformListScrollHandle::new(), _subscriptions: subscriptions }
     }
 
     fn render_card(&self, song: Arc<LocalSong>, width: Pixels, cx: &mut Context<Self>) -> impl IntoElement {
@@ -178,6 +181,7 @@ impl Render for LibraryView {
                         })
                         .collect()
                 })
+                .track_scroll(&self.scroll)
                 .flex_1()
                 .into_any_element()
             };
