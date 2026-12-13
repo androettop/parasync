@@ -3,8 +3,8 @@
 use crate::assets::FONT_FAMILY;
 use crate::theme;
 use gpui::{
-    canvas, fill, font, point, px, quad, size, App, Background, BorderStyle, Bounds, BoxShadow, Corners, Hsla,
-    IntoElement, PathBuilder, Pixels, Point, Styled, TextAlign, TextRun, Window,
+    canvas, fill, font, point, px, quad, size, App, Background, BorderStyle, Bounds, BoxShadow, ContentMask, Corners,
+    Hsla, IntoElement, PathBuilder, Pixels, Point, Styled, TextAlign, TextRun, Window,
 };
 use parasync_core::chart::{Chart, Note, KICK_LANE};
 use parasync_core::instruments::Shape;
@@ -17,6 +17,8 @@ const BASE_LOOKAHEAD: f64 = 1.6;
 const EFFECT_SECONDS: f64 = 0.4;
 /// Perspective strength (far end width = 1 / (1 + K)).
 const PERSPECTIVE: f32 = 1.75;
+/// Points per corner of the rounded note shapes.
+const CORNER_STEPS: usize = 8;
 
 #[derive(Clone)]
 pub struct HighwayFrame {
@@ -111,6 +113,45 @@ impl Geometry {
         point(px(self.x(u, z)), px(self.y(z)))
     }
 
+    /// Depth covered by one pixel at the hit line.
+    fn depth_per_pixel(&self) -> f32 {
+        let step = 0.01;
+        step / (self.y(0.) - self.y(step))
+    }
+
+    /// Rounded rectangle lying on the highway, centred at `(u, z)` with half extents `hu, hz` and
+    /// corner radii `ru, rz`. Equal extents and radii give an ellipse.
+    fn rounded(&self, u: f32, z: f32, hu: f32, hz: f32, ru: f32, rz: f32) -> [Point<Pixels>; 4 * CORNER_STEPS] {
+        let (ru, rz) = (ru.min(hu), rz.min(hz));
+        let corners = [(hu - ru, -(hz - rz)), (hu - ru, hz - rz), (-(hu - ru), hz - rz), (-(hu - ru), -(hz - rz))];
+        std::array::from_fn(|i| {
+            let (corner, step) = (i / CORNER_STEPS, i % CORNER_STEPS);
+            let angle = (corner as f32 + step as f32 / (CORNER_STEPS - 1) as f32) * std::f32::consts::FRAC_PI_2
+                - std::f32::consts::FRAC_PI_2;
+            let (cu, cz) = corners[corner];
+            self.point(u + cu + ru * angle.cos(), z + cz + rz * angle.sin())
+        })
+    }
+
+    /// Outline of a drum or cymbal pad lying at depth `z`, as big as its receptor times `k`.
+    fn pad(&self, shape: Shape, u: f32, z: f32, k: f32) -> [Point<Pixels>; 4 * CORNER_STEPS] {
+        let lane_w = self.lane_width(0.);
+        let (u_px, z_px) = (1. / self.half_width, self.depth_per_pixel());
+        let (half_w, half_h, radius) = match shape {
+            Shape::Drum | Shape::Kick => {
+                let w = lane_w * 0.84;
+                let h = (w * 0.34).clamp(10., 26.);
+                (w / 2., h / 2., h * 0.35)
+            }
+            Shape::Cymbal | Shape::Percussion => {
+                let r = (lane_w * 0.32).min(29.);
+                (r, r, r)
+            }
+        };
+        let (w, h, r) = (half_w * k, half_h * k, radius * k);
+        self.rounded(u, z, w * u_px, h * z_px, r * u_px, r * z_px)
+    }
+
     /// Quadrilateral between `u0..u1` and depths `z0..z1`.
     fn strip(&self, u0: f32, u1: f32, z0: f32, z1: f32) -> [Point<Pixels>; 4] {
         [self.point(u0, z0), self.point(u1, z0), self.point(u1, z1), self.point(u0, z1)]
@@ -118,7 +159,14 @@ impl Geometry {
 }
 
 fn polygon(window: &mut Window, points: &[Point<Pixels>], color: impl Into<Background>) {
-    let mut builder = PathBuilder::fill();
+    paint_shape(window, PathBuilder::fill(), points, color);
+}
+
+fn outline(window: &mut Window, points: &[Point<Pixels>], width: f32, color: Hsla) {
+    paint_shape(window, PathBuilder::stroke(px(width)), points, color);
+}
+
+fn paint_shape(window: &mut Window, mut builder: PathBuilder, points: &[Point<Pixels>], color: impl Into<Background>) {
     builder.add_polygon(points, true);
     if let Ok(path) = builder.build() {
         window.paint_path(path, color);
@@ -234,17 +282,22 @@ fn paint(frame: &HighwayFrame, bounds: Bounds<Pixels>, window: &mut Window, cx: 
 
     paint_receptors(frame, &geo, hits, now, window, cx);
 
-    // Notes, far to near so closer ones overlap.
-    let visible = chart.note_range(now - 0.12, now + geo.lookahead * 1.02);
-    for index in visible.rev() {
-        let state = frame.judge.as_ref().map_or(NoteState::Pending, |j| j.state(index));
-        let alpha = match state {
-            NoteState::Pending => 1.,
-            NoteState::Missed | NoteState::Skipped => 0.3,
-            NoteState::Hit { .. } => continue,
-        };
-        paint_note(frame, &geo, &chart.notes[index], now, alpha, window);
-    }
+    // Notes, far to near so closer ones overlap. Notes entering at the far
+    // end are clipped to the highway instead of poking out above it.
+    let far = geo.y(1.);
+    let clip = Bounds::from_corners(point(bounds.origin.x, px(far)), bounds.bottom_right());
+    window.with_content_mask(Some(ContentMask { bounds: clip }), |window| {
+        let visible = chart.note_range(now - 0.12, now + geo.lookahead * 1.02);
+        for index in visible.rev() {
+            let state = frame.judge.as_ref().map_or(NoteState::Pending, |j| j.state(index));
+            let alpha = match state {
+                NoteState::Pending => 1.,
+                NoteState::Missed | NoteState::Skipped => 0.3,
+                NoteState::Hit { .. } => continue,
+            };
+            paint_note(frame, &geo, &chart.notes[index], now, alpha, window);
+        }
+    });
 
     if frame.effects {
         for (i, note) in hits.iter().enumerate() {
@@ -253,7 +306,6 @@ fn paint(frame: &HighwayFrame, bounds: Bounds<Pixels>, window: &mut Window, cx: 
     }
 
     // Fade notes in at the far end.
-    let far = geo.y(1.);
     let fade_h = (geo.hit - far) * 0.16;
     window.paint_quad(fill(
         Bounds::new(point(bounds.origin.x, px(far - 1.)), size(bounds.size.width, px(fade_h))),
@@ -334,29 +386,12 @@ fn paint_receptors(frame: &HighwayFrame, geo: &Geometry, hits: &[Note], now: f64
             .map(|n| 1. - ((now - n.time) / 0.2).min(1.) as f32)
             .filter(|_| frame.effects)
             .unwrap_or(0.);
-        let (w, h, radius) = receptor_size(info.style.shape, lane_w);
-        let r = centered(x, geo.hit, w * (1. + flash * 0.12), h * (1. + flash * 0.12));
+        let shape = geo.pad(info.style.shape, geo.lane_u(lane), 0., 1. + flash * 0.12);
         if flash > 0. {
-            window.paint_drop_shadows(
-                r,
-                Corners::all(px(radius)),
-                &[BoxShadow {
-                    color: Hsla { a: 0.8 * flash, ..base },
-                    offset: point(px(0.), px(0.)),
-                    blur_radius: px(22.),
-                    spread_radius: px(2.),
-                    inset: false,
-                }],
-            );
+            glow(window, &shape, Hsla { a: 0.8 * flash, ..base }, 22.);
         }
-        window.paint_quad(quad(
-            r,
-            Corners::all(px(radius)),
-            Hsla { a: 0.14 + 0.7 * flash, ..base },
-            px(2.),
-            Hsla { a: 0.75, ..lighten(base, 0.1) },
-            BorderStyle::Solid,
-        ));
+        polygon(window, &shape, Hsla { a: 0.14 + 0.7 * flash, ..base });
+        outline(window, &shape, 2., Hsla { a: 0.75, ..lighten(base, 0.1) });
 
         // Instrument label under the receptor.
         let font_size = px((lane_w * 0.22).clamp(9., 13.));
@@ -372,24 +407,11 @@ fn paint_receptors(frame: &HighwayFrame, geo: &Geometry, hits: &[Note], now: f64
             strikethrough: None,
         };
         let shaped = window.text_system().shape_line(text, font_size, &[run], None);
-        let label_y = geo.hit + h / 2. + 8.;
+        let near_edge = shape.iter().map(|p| f32::from(p.y)).fold(geo.hit, f32::max);
+        let label_y = near_edge + 8.;
         if label_y + f32::from(font_size) < geo.bottom {
             let origin = point(px(x) - shaped.width / 2., px(label_y));
             let _ = shaped.paint(origin, font_size * 1.3, TextAlign::Left, None, window, cx);
-        }
-    }
-}
-
-fn receptor_size(shape: Shape, lane_w: f32) -> (f32, f32, f32) {
-    match shape {
-        Shape::Drum => {
-            let w = lane_w * 0.84;
-            let h = (w * 0.34).clamp(10., 26.);
-            (w, h, h * 0.35)
-        }
-        _ => {
-            let d = (lane_w * 0.64).min(58.);
-            (d, d, d / 2.)
         }
     }
 }
@@ -400,7 +422,6 @@ fn paint_note(frame: &HighwayFrame, geo: &Geometry, note: &Note, now: f64, opaci
         return;
     }
     let s = geo.scale(z);
-    let y = geo.y(z);
     // Fade in at the far end and out right after the hit line.
     let mut alpha = ((1.02 - z) / 0.12).clamp(0., 1.) * opacity;
     if z < 0. {
@@ -415,36 +436,27 @@ fn paint_note(frame: &HighwayFrame, geo: &Geometry, note: &Note, now: f64, opaci
         alpha *= 0.8;
     }
 
+    // Notes lie flat on the highway: their size is set at the hit line, where they match the
+    // receptors, and the geometry shrinks and foreshortens them with distance.
+    let (u_px, z_px) = (1. / geo.half_width, geo.depth_per_pixel());
+    let border = |c: Hsla, a: f32| Hsla { a: a * alpha, ..lighten(c, 0.3) };
+
     if note.lane == KICK_LANE {
-        let half = geo.half_width * s * 0.98;
-        let h = (9. * s).max(4.);
-        let bar = Bounds::new(point(px(geo.center - half), px(y - h / 2.)), size(px(half * 2.), px(h)));
         let kick = color(0xff7a18, alpha);
+        let (hu, hz) = (0.98, 4.5 * z_px);
+        let points = geo.rounded(0., z, hu, hz, hz / z_px * u_px, hz);
         if z < 0.6 {
-            window.paint_drop_shadows(
-                bar,
-                Corners::all(px(h / 2.)),
-                &[BoxShadow {
-                    color: Hsla { a: 0.45 * alpha, ..kick },
-                    offset: point(px(0.), px(0.)),
-                    blur_radius: px(10.),
-                    spread_radius: px(0.),
-                    inset: false,
-                }],
-            );
+            glow(window, &points, Hsla { a: 0.45 * alpha, ..kick }, 10.);
         }
-        window.paint_quad(quad(
-            bar,
-            Corners::all(px(h / 2.)),
+        polygon(
+            window,
+            &points,
             gpui::linear_gradient(
                 90.,
                 gpui::linear_color_stop(Hsla { a: alpha * 0.55, ..kick }, 0.),
                 gpui::linear_color_stop(kick, 0.5),
             ),
-            px(0.),
-            kick,
-            BorderStyle::Solid,
-        ));
+        );
         return;
     }
 
@@ -453,85 +465,81 @@ fn paint_note(frame: &HighwayFrame, geo: &Geometry, note: &Note, now: f64, opaci
         return;
     };
     let base = color(info.style.color, alpha);
-    let x = geo.x(geo.lane_u(lane), z);
-    let lane_w = geo.lane_width(z);
-    let glow = |window: &mut Window, b: Bounds<Pixels>, radius: f32| {
+    let u = geo.lane_u(lane);
+    let lane_w = geo.lane_width(0.);
+    let blur = 12. * s;
+    let near = z < 0.55;
+
+    let glow_near = |window: &mut Window, points: &[Point<Pixels>]| {
         if z < 0.55 {
-            window.paint_drop_shadows(
-                b,
-                Corners::all(px(radius)),
-                &[BoxShadow {
-                    color: Hsla { a: 0.5 * alpha, ..base },
-                    offset: point(px(0.), px(0.)),
-                    blur_radius: px(12. * s),
-                    spread_radius: px(0.),
-                    inset: false,
-                }],
-            );
+            glow(window, points, Hsla { a: 0.5 * alpha, ..base }, 12. * s);
         }
     };
+    let edge = Hsla { a: 0.6 * alpha, ..lighten(base, 0.3) };
 
     match info.style.shape {
-        Shape::Drum | Shape::Kick => {
-            let (w, h, radius) = receptor_size(Shape::Drum, lane_w);
-            let b = centered(x, y, w * size_k, h * size_k);
-            glow(window, b, radius);
-            window.paint_quad(quad(
-                b,
-                Corners::all(px(radius)),
+        shape @ (Shape::Drum | Shape::Kick) => {
+            let pad = geo.pad(shape, u, z, size_k);
+            glow_near(window, &pad);
+            polygon(
+                window,
+                &pad,
                 gpui::linear_gradient(
                     180.,
                     gpui::linear_color_stop(lighten(base, 0.18), 0.),
                     gpui::linear_color_stop(base, 0.6),
                 ),
-                px(1.5 * s.min(1.2)),
-                Hsla { a: 0.55 * alpha, ..lighten(base, 0.3) },
-                BorderStyle::Solid,
-            ));
+            );
+            outline(window, &pad, 1.5 * s.min(1.2), edge);
         }
         Shape::Cymbal => {
-            let d = (lane_w * 0.64).min(58. * s) * size_k;
-            let b = centered(x, y, d, d);
-            glow(window, b, d / 2.);
-            window.paint_quad(quad(
-                b,
-                Corners::all(px(d / 2.)),
+            let pad = geo.pad(Shape::Cymbal, u, z, size_k);
+            glow_near(window, &pad);
+            polygon(
+                window,
+                &pad,
                 gpui::linear_gradient(
                     180.,
                     gpui::linear_color_stop(lighten(base, 0.15), 0.),
                     gpui::linear_color_stop(base, 1.),
                 ),
-                px(1.5 * s.min(1.2)),
-                Hsla { a: 0.7 * alpha, ..lighten(base, 0.3) },
-                BorderStyle::Solid,
-            ));
-            let inner = d * 0.38;
-            window.paint_quad(quad(
-                centered(x, y, inner, inner),
-                Corners::all(px(inner / 2.)),
+            );
+            outline(window, &pad, 1.5 * s.min(1.2), edge);
+            polygon(
+                window,
+                &geo.pad(Shape::Cymbal, u, z, size_k * 0.38),
                 Hsla { l: base.l * 0.45, a: alpha * 0.9, ..base },
-                px(0.),
-                base,
-                BorderStyle::Solid,
-            ));
+            );
         }
         Shape::Percussion => {
-            let d = (lane_w * 0.6).min(54. * s) * size_k;
-            let r = d / 2.;
-            let points =
-                [point(px(x), px(y - r)), point(px(x + r), px(y)), point(px(x), px(y + r)), point(px(x - r), px(y))];
-            glow(window, centered(x, y, d * 0.7, d * 0.7), d * 0.2);
-            polygon(window, &points, base);
-            let k = 0.45;
-            let inner = [
-                point(px(x), px(y - r * k)),
-                point(px(x + r * k), px(y)),
-                point(px(x), px(y + r * k)),
-                point(px(x - r * k), px(y)),
-            ];
-            polygon(window, &inner, lighten(base, 0.22));
+            let r = (lane_w * 0.3).min(27.) * size_k;
+            let diamond = |k: f32| {
+                let (du, dz) = (r * k * u_px, r * k * z_px);
+                [geo.point(u, z + dz), geo.point(u + du, z), geo.point(u, z - dz), geo.point(u - du, z)]
+            };
+            let outer = diamond(1.);
+            glow_near(window, &diamond(0.7));
+            polygon(window, &outer, base);
+            polygon(window, &diamond(0.45), lighten(base, 0.22));
         }
     }
+}
+
+/// Soft halo around a shape.
+fn glow(window: &mut Window, points: &[Point<Pixels>], color: Hsla, blur: f32) {
+    let (min, max) = points.iter().fold((points[0], points[0]), |(min, max), p| (min.min(p), max.max(p)));
+    let bounds = Bounds::from_corners(min, max);
+    window.paint_drop_shadows(
+        bounds,
+        Corners::all(bounds.size.width.min(bounds.size.height) / 2.),
+        &[BoxShadow {
+            color,
+            offset: point(px(0.), px(0.)),
+            blur_radius: px(blur),
+            spread_radius: px(0.),
+            inset: false,
+        }],
+    );
 }
 
 fn paint_hit_effect(chart: &Chart, geo: &Geometry, note: &Note, now: f64, index: u32, window: &mut Window) {
