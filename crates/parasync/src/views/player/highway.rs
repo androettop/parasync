@@ -14,6 +14,9 @@ use gpui::{
 use parasync_core::chart::{Chart, Note, KICK_LANE};
 use parasync_core::instruments::Shape;
 use parasync_core::scoring::{Judge, NoteState};
+use super::debug::HighwayStats;
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 
 /// Seconds a note takes from the top of the highway to the hit line at speed 1.
@@ -40,10 +43,17 @@ pub struct HighwayFrame {
     pub max_width: f32,
     /// Hits from a MIDI kit. Without it every note plays itself.
     pub judge: Option<Arc<Judge>>,
+    /// Filled in after painting, for the debug overlay.
+    pub stats: Rc<Cell<HighwayStats>>,
 }
 
 pub fn highway(frame: HighwayFrame) -> impl IntoElement {
-    canvas(|_, _, _| (), move |bounds, _, window, cx| paint(&frame, bounds, window, cx)).size_full()
+    canvas(|_, _, _| (), move |bounds, _, window, cx| {
+        let start = std::time::Instant::now();
+        paint(&frame, bounds, window, cx);
+        frame.stats.set(HighwayStats { paint: start.elapsed(), ..Default::default() });
+    })
+    .size_full()
 }
 
 /// Maps chart space (lane position, depth) to screen space.

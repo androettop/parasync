@@ -38,7 +38,7 @@ pub struct Session {
     pub audio: AudioPlayer,
     /// Seconds of audio before the chart starts (the chart's calibration
     /// offset). Everything outside this file works in chart time.
-    audio_offset: f64,
+    pub audio_offset: f64,
     /// Score of the run; exists once a MIDI kit is in use.
     judge: Option<Arc<Judge>>,
     /// The run counts for records: started at the beginning, at normal

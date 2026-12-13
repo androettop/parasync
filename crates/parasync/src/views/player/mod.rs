@@ -4,7 +4,9 @@
 //! - `highway`: the note highway.
 //! - `hud`: score, judgements and the results card.
 //! - `panel`: practice settings that change without leaving the song.
+//! - `debug`: frame rate and timings, when enabled in the settings.
 
+mod debug;
 mod highway;
 mod hud;
 mod panel;
@@ -17,6 +19,7 @@ use crate::state::AppState;
 use crate::theme::{self, c};
 use crate::ui::{self, button, chip, icon, Variant};
 use crate::views::midi_map::MidiMapEditor;
+use debug::FrameStats;
 use gpui::{
     actions, canvas, div, img, prelude::*, px, AnyElement, App, Bounds, Context, Entity, EventEmitter, FocusHandle,
     Focusable, KeyBinding, MouseButton, MouseDownEvent, ObjectFit, Pixels, Subscription, Task, Window,
@@ -77,6 +80,7 @@ pub struct PlayerView {
     midi_map: Option<Entity<MidiMapEditor>>,
     focus: FocusHandle,
     progress_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    stats: FrameStats,
     _load: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -104,6 +108,7 @@ impl PlayerView {
             midi_map: None,
             focus: cx.focus_handle(),
             progress_bounds: Rc::new(Cell::new(None)),
+            stats: FrameStats::default(),
             _load: None,
             _subscriptions: vec![cx.subscribe(&hub, |this, _, hit: &MidiHit, cx| this.on_midi_hit(*hit, cx))],
         };
@@ -460,9 +465,26 @@ impl PlayerView {
                 effects: settings.hit_effects,
                 max_width,
                 judge: session.judge().cloned(),
+                stats: self.stats.highway.clone(),
             }))
             .children(self.render_judgement())
             .into_any_element()
+    }
+}
+
+impl PlayerView {
+    fn render_debug(&self, time: f64, window: &Window) -> impl IntoElement {
+        let extra = self.session.as_ref().map(|session| {
+            vec![
+                format!("chart {time:.3} s  audio offset {:+.3} s", session.audio_offset),
+                format!(
+                    "output latency {:.0} ms  speed {:.2}x",
+                    session.audio.output_latency().as_secs_f64() * 1000.,
+                    session.audio.speed()
+                ),
+            ]
+        });
+        self.stats.overlay(window, extra.unwrap_or_default())
     }
 }
 
@@ -479,6 +501,7 @@ impl Render for PlayerView {
         let insets = window.insets().safe_area;
 
         let now = Instant::now();
+        self.stats.begin_frame(now);
         let time = self.video_time_at(now, cx);
         if self.is_playing() {
             self.advance(self.hit_time_at(now, cx), cx);
@@ -563,6 +586,13 @@ impl Render for PlayerView {
                     .child(div().pt_2().pb(insets.bottom + px(16.)).child(controls)),
             )
         };
-        root.children(self.render_results(cx)).children(self.render_panel(window, cx))
+        let debug = self.settings(cx).debug_overlay.then(|| {
+            let top = insets.top + px(if landscape { 64. } else { 100. });
+            div().absolute().top(top).left(insets.left + px(12.)).child(self.render_debug(time, window))
+        });
+        root.children(debug)
+            .children(self.render_results(cx))
+            .children(self.render_panel(window, cx))
+            .child(self.stats.end_marker())
     }
 }

@@ -99,6 +99,8 @@ settings.lanes_hint: Lanes appear left to right in this order. Songs only show t
 settings.library_folder: Library folder
 settings.change_folder: Change folder
 settings.rescan: Rescan
+settings.debug: Debug
+settings.debug_overlay: Show frame rate and timings while playing
 settings.footer: Plays charts made for Paradiddle
 
 midi.no_kit: No MIDI kit connected. Plug it in by USB or pair it as a Bluetooth MIDI device.

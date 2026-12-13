@@ -219,6 +219,11 @@ impl AudioPlayer {
         self.position_at(Instant::now())
     }
 
+    /// Delay between writing audio and hearing it, as reported by the device.
+    pub fn output_latency(&self) -> Duration {
+        Duration::from_nanos(self.shared.latency_nanos.load(Relaxed))
+    }
+
     /// Song position that was playing at `instant`, for timestamped input.
     pub fn position_at(&self, instant: Instant) -> f64 {
         let s = &*self.shared;

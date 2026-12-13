@@ -516,6 +516,15 @@ impl Render for SettingsView {
                             .child(div().h(px(8.)))
                             .child(section_title(t("tab.library")))
                             .child(self.library_section(cx))
+                            .child(div().h(px(8.)))
+                            .child(section_title(t("settings.debug")))
+                            .child(card().child(self.switch(
+                                "debug-overlay",
+                                t("settings.debug_overlay"),
+                                self.state.read(cx).settings.debug_overlay,
+                                |s| s.debug_overlay = !s.debug_overlay,
+                                cx,
+                            )))
                             .child(
                                 div()
                                     .pt_6()

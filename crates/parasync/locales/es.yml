@@ -99,6 +99,8 @@ settings.lanes_hint: Los carriles aparecen de izquierda a derecha en este orden.
 settings.library_folder: Carpeta de la biblioteca
 settings.change_folder: Cambiar carpeta
 settings.rescan: Volver a buscar
+settings.debug: Depuración
+settings.debug_overlay: Mostrar FPS y tiempos mientras se toca
 settings.footer: Reproduce charts hechos para Paradiddle
 
 midi.no_kit: No hay ninguna batería MIDI conectada. Conéctala por USB o vincúlala como dispositivo MIDI Bluetooth.

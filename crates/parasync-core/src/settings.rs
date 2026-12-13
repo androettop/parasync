@@ -45,6 +45,8 @@ pub struct Settings {
     pub midi_map: MidiMap,
     /// Interface language code; `None` follows the system.
     pub language: Option<String>,
+    /// Frame rate and timings on top of the player.
+    pub debug_overlay: bool,
 }
 
 impl Default for Settings {
@@ -67,6 +69,7 @@ impl Default for Settings {
             lead_in_seconds: 2.0,
             midi_map: MidiMap::default(),
             language: None,
+            debug_overlay: false,
         }
     }
 }
