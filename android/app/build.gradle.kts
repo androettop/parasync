@@ -13,8 +13,8 @@ android {
         applicationId = "com.androettop.parasync"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5001
-        versionName = "0.5.1"
+        versionCode = 5002
+        versionName = "0.5.2"
         ndk { abiFilters += listOf("arm64-v8a") }
         manifestPlaceholders["nativeLibraryName"] = "parasync"
     }

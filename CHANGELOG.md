@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.2](https://github.com/androettop/parasync/compare/app-v0.5.1...app-v0.5.2) (2026-12-13)
+
+### Bug Fixes
+
+* **android:** open in full screen and keep the screen awake only while playing ([afb45fb](https://github.com/androettop/parasync/commit/afb45fba63ec09bdabb261201976e6b1e3f41cfb))
+* **audio:** keep the notes in place when pausing ([8ed1b7f](https://github.com/androettop/parasync/commit/8ed1b7f2ae1554472ef51e75d4808b39b215c524))
+* **chart:** find the instrument of each note through the kit of the chart ([2f7b471](https://github.com/androettop/parasync/commit/2f7b4711a6d837bb90c329f8d132ef3dd9858c92))
+* **player:** show more of the cover behind the highway ([3d75657](https://github.com/androettop/parasync/commit/3d75657384803b81b83168f01dff3de6fe6d2af4))
+* **player:** start the chart at its calibration offset in the audio ([60ec605](https://github.com/androettop/parasync/commit/60ec605fb4d5c9166d4388eac5b39e93a3526128))
+
+### Performance Improvements
+
+* **player:** draw the highway in a single GPU pass ([d42ebe0](https://github.com/androettop/parasync/commit/d42ebe0f29baed4fdda74a313b2b97aadf86d493))
+
 ## [0.5.1](https://github.com/androettop/parasync/compare/app-v0.5.0...app-v0.5.1) (2026-12-13)
 
 ### Bug Fixes
