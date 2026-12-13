@@ -13,10 +13,10 @@ on:
         description: Existing release tag to rebuild, such as app-v0.5.0
         required: true
 
-# Releases run one at a time, in order.
+# Only the latest release run matters: a newer one cancels the previous run.
 concurrency:
   group: release
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: write
