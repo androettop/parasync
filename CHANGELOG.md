@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.0](https://github.com/androettop/parasync/compare/app-v0.5.2...app-v0.6.0) (2026-12-13)
+
+### Features
+
+* **player:** add a debug overlay with the frame rate and timings ([f6b0b0d](https://github.com/androettop/parasync/commit/f6b0b0d78817ad44eb8c19e25a85922f9e412f49))
+
+### Performance Improvements
+
+* **app:** stop drawing the screens hidden behind the player ([423215b](https://github.com/androettop/parasync/commit/423215bbc023b04cf3786b4f2af5928ef0b7e11b))
+* **player:** draw the highway with sprites instead of paths ([7de30f1](https://github.com/androettop/parasync/commit/7de30f1d4c0be78fc3b798ad621bf6b700097abe))
+
 ## [0.5.2](https://github.com/androettop/parasync/compare/app-v0.5.1...app-v0.5.2) (2026-12-13)
 
 ### Bug Fixes

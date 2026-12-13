@@ -4269,7 +4269,7 @@ dependencies = [
 
 [[package]]
 name = "parasync"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "android-activity",
  "android_logger",
@@ -4290,7 +4290,7 @@ dependencies = [
 
 [[package]]
 name = "parasync-core"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "audio-stretch",
