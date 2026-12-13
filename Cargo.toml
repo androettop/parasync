@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/parasync-core", "crates/parasync"]
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.5.0"
@@ -24,3 +25,7 @@ panic = "abort"
 
 [profile.dev.package."*"]
 opt-level = 2
+
+# Local copy of the Android platform with fixes (see vendor/gpui-mobile/PATCHES.md).
+[patch."https://github.com/itsbalamurali/gpui-mobile"]
+gpui-mobile = { path = "vendor/gpui-mobile" }
