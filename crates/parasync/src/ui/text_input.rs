@@ -655,7 +655,7 @@ impl Render for TextInput {
             .line_height(px(22.))
             .text_size(px(15.));
         if self.monospace {
-            field = field.font_family("monospace").text_size(px(13.)).line_height(px(19.));
+            field = field.font_family(crate::assets::MONO_FONT_FAMILY).text_size(px(13.)).line_height(px(19.));
         }
         if self.multiline {
             field = field.min_h(px(160.)).overflow_x_scroll();

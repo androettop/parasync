@@ -28,7 +28,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: |
           sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libasound2-dev
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libasound2-dev libfontconfig-dev libfreetype-dev
       - run: cargo build --release -p parasync
       - name: Package
         run: |
@@ -59,7 +59,7 @@ jobs:
           gh release upload "$TAG" "$dir.zip" --clobber
 
   macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
         with:

@@ -32,7 +32,7 @@ crates/
 android/           Gradle project that packages the native library
 ```
 
-Desktop (Linux needs `libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libasound2-dev`):
+Desktop (Linux needs `libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libasound2-dev libfontconfig-dev libfreetype-dev`):
 
 ```
 cargo run --release

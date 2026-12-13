@@ -18,11 +18,15 @@ icons!(
 );
 
 pub const FONT_FAMILY: &str = "Inter";
+/// Embedded so it exists on every platform; GPUI panics on unknown families
+/// when no fallback font is installed (Android).
+pub const MONO_FONT_FAMILY: &str = "JetBrains Mono";
 
 const FONTS: &[&[u8]] = &[
     include_bytes!("../assets/fonts/Inter-Regular.otf"),
     include_bytes!("../assets/fonts/Inter-SemiBold.otf"),
     include_bytes!("../assets/fonts/Inter-Bold.otf"),
+    include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf"),
 ];
 
 pub struct Assets;
