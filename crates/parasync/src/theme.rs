@@ -33,11 +33,7 @@ pub fn alpha(hex: u32, a: f32) -> Rgba {
 }
 
 pub fn accent_gradient() -> Background {
-    linear_gradient(
-        135.,
-        linear_color_stop(rgb(ACCENT), 0.),
-        linear_color_stop(rgb(ACCENT_2), 1.),
-    )
+    linear_gradient(135., linear_color_stop(rgb(ACCENT), 0.), linear_color_stop(rgb(ACCENT_2), 1.))
 }
 
 pub fn difficulty_color(name: &str) -> u32 {

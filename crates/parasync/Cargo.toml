@@ -16,11 +16,13 @@ parasync-core.workspace = true
 anyhow.workspace = true
 log.workspace = true
 unicode-segmentation = "1.12"
+futures = "0.3"
 gpui = { package = "gpui-pre", version = "=0.3.12", default-features = false }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.12", features = ["x11", "wayland"] }
 env_logger = "0.11"
+midir = "0.11"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Compile Metal shaders at runtime: no Metal toolchain needed to build.
@@ -30,3 +32,4 @@ gpui_platform = { package = "gpui-pre-platform", version = "=0.3.12", features =
 gpui-mobile = { git = "https://github.com/itsbalamurali/gpui-mobile", rev = "391d8b5bf9803020cf6eba09c5d0758d21fd17f5", default-features = false, features = ["path_provider", "file_selector", "url_launcher"] }
 android-activity = { version = "0.6.1", features = ["native-activity"] }
 android_logger = "0.15"
+jni = "0.22"

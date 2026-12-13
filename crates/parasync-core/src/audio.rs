@@ -5,12 +5,17 @@
 //! the per-group gains, so muting the drums is instant, and keeps the playback
 //! clock that drives the highway.
 //!
-//! Seeking uses a small handshake so stale audio is never played: the
-//! controller bumps `seek_epoch`, the decoder repositions and publishes
-//! `decoder_epoch`, the callback discards everything buffered and publishes
-//! `flushed_epoch`, and only then the decoder pushes new audio.
+//! Playback speed is changed with a time stretcher (a port of Signalsmith
+//! Stretch), so slower or faster practice keeps the original pitch. At normal
+//! speed the stretcher is bypassed.
+//!
+//! Seeking (and changing speed) uses a small handshake so stale audio is never
+//! played: the controller bumps `seek_epoch`, the decoder repositions and
+//! publishes `decoder_epoch`, the callback discards everything buffered and
+//! publishes `flushed_epoch`, and only then the decoder pushes new audio.
 
 use anyhow::{anyhow, Context, Result};
+use audio_stretch::AudioStretch;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
 use std::collections::VecDeque;
@@ -31,12 +36,30 @@ use symphonia::core::units::Time;
 const CHANNELS: usize = 4;
 const CHUNK_FRAMES: usize = 1024;
 const BUFFER_SECONDS: f64 = 0.35;
+/// Supported playback speeds.
+pub const MIN_SPEED: f64 = 0.5;
+pub const MAX_SPEED: f64 = 1.5;
+
+/// An `f64` that can be shared between threads.
+struct AtomicF64(AtomicU64);
+
+impl AtomicF64 {
+    fn new(value: f64) -> Self {
+        Self(AtomicU64::new(value.to_bits()))
+    }
+    fn load(&self) -> f64 {
+        f64::from_bits(self.0.load(Acquire))
+    }
+    fn store(&self, value: f64) {
+        self.0.store(value.to_bits(), Release);
+    }
+}
 
 struct Shared {
     sample_rate: u32,
     playing: AtomicBool,
-    /// Timeline frame (output rate) at the start of the last callback buffer.
-    frames: AtomicI64,
+    /// Song frame (output rate) at the start of the last callback buffer.
+    clock: AtomicF64,
     /// Frames written by the last callback.
     last_written: AtomicU32,
     /// Nanoseconds since `epoch` when the last callback ran.
@@ -44,6 +67,8 @@ struct Shared {
     /// Output latency reported by the device, in nanoseconds.
     latency_nanos: AtomicU64,
     epoch: Instant,
+    /// Speed of the audio in the ring buffer: song frames per output frame.
+    speed: AtomicF64,
     seek_epoch: AtomicU64,
     seek_target: AtomicI64,
     decoder_epoch: AtomicU64,
@@ -54,7 +79,7 @@ struct Shared {
 }
 
 enum Command {
-    Seek { frame: i64, epoch: u64 },
+    Seek { frame: i64, speed: f64, epoch: u64 },
     Quit,
 }
 
@@ -92,11 +117,12 @@ impl AudioPlayer {
         let shared = Arc::new(Shared {
             sample_rate,
             playing: AtomicBool::new(false),
-            frames: AtomicI64::new(0),
+            clock: AtomicF64::new(0.0),
             last_written: AtomicU32::new(0),
             callback_nanos: AtomicU64::new(0),
             latency_nanos: AtomicU64::new(0),
             epoch: Instant::now(),
+            speed: AtomicF64::new(1.0),
             seek_epoch: AtomicU64::new(0),
             seek_target: AtomicI64::new(0),
             decoder_epoch: AtomicU64::new(0),
@@ -107,7 +133,8 @@ impl AudioPlayer {
         });
 
         let capacity = (sample_rate as f64 * BUFFER_SECONDS) as usize * CHANNELS;
-        let (producer, consumer) = rtrb::RingBuffer::<f32>::new(capacity.max(CHUNK_FRAMES * CHANNELS * 2));
+        let max_chunk = Mixer::max_output_frames() * CHANNELS;
+        let (producer, consumer) = rtrb::RingBuffer::<f32>::new(capacity.max(max_chunk * 2));
         let (commands, receiver) = mpsc::channel();
 
         let decoder_shared = shared.clone();
@@ -147,15 +174,34 @@ impl AudioPlayer {
         self.shared.finished.load(Relaxed)
     }
 
+    /// Current playback speed (1.0 is normal).
+    pub fn speed(&self) -> f64 {
+        self.shared.speed.load()
+    }
+
     /// Moves the playhead; negative values add silence before the song.
     pub fn seek(&self, seconds: f64) {
-        let frame = (seconds * self.shared.sample_rate as f64).round() as i64;
-        self.shared.seek_target.store(frame, SeqCst);
-        self.shared.frames.store(frame, SeqCst);
-        self.shared.last_written.store(0, SeqCst);
-        self.shared.finished.store(false, SeqCst);
-        let epoch = self.shared.seek_epoch.fetch_add(1, SeqCst) + 1;
-        let _ = self.commands.send(Command::Seek { frame, epoch });
+        self.reposition(seconds, self.speed());
+    }
+
+    /// Changes the playback speed, keeping the pitch.
+    pub fn set_speed(&self, speed: f64) {
+        let speed = speed.clamp(MIN_SPEED, MAX_SPEED);
+        if (speed - self.speed()).abs() > 1e-6 {
+            self.reposition(self.position(), speed);
+        }
+    }
+
+    fn reposition(&self, seconds: f64, speed: f64) {
+        let s = &*self.shared;
+        let frame = (seconds * s.sample_rate as f64).round() as i64;
+        s.seek_target.store(frame, SeqCst);
+        s.clock.store(frame as f64);
+        s.speed.store(speed);
+        s.last_written.store(0, SeqCst);
+        s.finished.store(false, SeqCst);
+        let epoch = s.seek_epoch.fetch_add(1, SeqCst) + 1;
+        let _ = self.commands.send(Command::Seek { frame, speed, epoch });
     }
 
     pub fn set_drum_volume(&self, gain: f32) {
@@ -166,20 +212,25 @@ impl AudioPlayer {
         self.shared.song_gain.store(gain.clamp(0.0, 2.0).to_bits(), Relaxed);
     }
 
-    /// Position (seconds) of the audio currently leaving the speakers,
+    /// Song position (seconds) of the audio currently leaving the speakers,
     /// interpolated between callbacks for smooth animation.
     pub fn position(&self) -> f64 {
+        self.position_at(Instant::now())
+    }
+
+    /// Song position that was playing at `instant`, for timestamped input.
+    pub fn position_at(&self, instant: Instant) -> f64 {
         let s = &*self.shared;
         let rate = s.sample_rate as f64;
-        let base = s.frames.load(Acquire) as f64 / rate;
+        let base = s.clock.load() / rate;
         if !s.playing.load(Relaxed) || s.seek_epoch.load(Relaxed) != s.flushed_epoch.load(Relaxed) {
             return base;
         }
-        let now = s.epoch.elapsed().as_nanos() as u64;
-        let since = now.saturating_sub(s.callback_nanos.load(Relaxed)) as f64 / 1e9;
+        let at = instant.saturating_duration_since(s.epoch).as_nanos() as u64;
+        let since = at.saturating_sub(s.callback_nanos.load(Relaxed)) as f64 / 1e9;
         let written = s.last_written.load(Relaxed) as f64 / rate;
         let latency = s.latency_nanos.load(Relaxed) as f64 / 1e9;
-        base + since.min(written + 0.005) - latency.min(0.25)
+        base + (since.min(written + 0.005) - latency.min(0.25)) * s.speed.load()
     }
 }
 
@@ -223,7 +274,7 @@ where
                 }
                 if s.decoder_epoch.load(Acquire) == wanted {
                     local_epoch = wanted;
-                    s.frames.store(s.seek_target.load(Acquire), Release);
+                    s.clock.store(s.seek_target.load(Acquire) as f64);
                     s.flushed_epoch.store(wanted, Release);
                 }
                 data.fill(silence);
@@ -275,8 +326,8 @@ where
             for sample in &mut data[written * out_channels..] {
                 *sample = silence;
             }
-            let start = s.frames.load(Relaxed);
-            s.frames.store(start + s.last_written.swap(written as u32, Relaxed) as i64, Release);
+            let previous = s.last_written.swap(written as u32, Relaxed) as f64;
+            s.clock.store(s.clock.load() + previous * s.speed.load());
         },
         |err| log::error!("audio output error: {err}"),
         None,
@@ -291,23 +342,45 @@ struct Mixer {
     producer: rtrb::Producer<f32>,
     shared: Arc<Shared>,
     commands: mpsc::Receiver<Command>,
-    /// Timeline frame of the next frame to produce.
+    /// Song frame of the next frame to read from the tracks.
     position: i64,
     epoch: u64,
-    chunk: Vec<f32>,
+    /// Interleaved song frames read from the tracks.
+    source: Vec<f32>,
+    /// `None` at normal speed.
+    stretch: Option<Stretch>,
 }
 
 impl Mixer {
-    fn new(tracks: Vec<Track>, producer: rtrb::Producer<f32>, shared: Arc<Shared>, commands: mpsc::Receiver<Command>) -> Self {
-        Self { tracks, producer, shared, commands, position: 0, epoch: 0, chunk: vec![0.0; CHUNK_FRAMES * CHANNELS] }
+    fn new(
+        tracks: Vec<Track>,
+        producer: rtrb::Producer<f32>,
+        shared: Arc<Shared>,
+        commands: mpsc::Receiver<Command>,
+    ) -> Self {
+        Self {
+            tracks,
+            producer,
+            shared,
+            commands,
+            position: 0,
+            epoch: 0,
+            source: vec![0.0; CHUNK_FRAMES * CHANNELS],
+            stretch: None,
+        }
+    }
+
+    /// Largest number of frames pushed at once (at the slowest speed).
+    fn max_output_frames() -> usize {
+        (CHUNK_FRAMES as f64 / MIN_SPEED).ceil() as usize + 1
     }
 
     fn run(mut self) {
         loop {
             match self.commands.try_recv() {
                 Ok(Command::Quit) | Err(mpsc::TryRecvError::Disconnected) => return,
-                Ok(Command::Seek { frame, epoch }) => {
-                    self.seek(frame);
+                Ok(Command::Seek { frame, speed, epoch }) => {
+                    self.seek(frame, speed);
                     self.epoch = epoch;
                     self.shared.decoder_epoch.store(epoch, Release);
                     continue;
@@ -315,18 +388,22 @@ impl Mixer {
                 Err(mpsc::TryRecvError::Empty) => {}
             }
             let flushed = self.shared.flushed_epoch.load(Acquire) == self.epoch;
-            if !flushed || self.producer.slots() < self.chunk.len() {
+            if !flushed || self.producer.slots() < Self::max_output_frames() * CHANNELS {
                 std::thread::sleep(Duration::from_millis(4));
                 continue;
             }
-            self.fill_chunk();
-            if let Ok(mut chunk) = self.producer.write_chunk_uninit(self.chunk.len()) {
+            self.read_source(CHUNK_FRAMES);
+            let output = match &mut self.stretch {
+                Some(stretch) => stretch.process(&self.source),
+                None => &self.source,
+            };
+            if let Ok(mut chunk) = self.producer.write_chunk_uninit(output.len()) {
                 let (a, b) = chunk.as_mut_slices();
                 let split = a.len();
-                for (dst, src) in a.iter_mut().zip(&self.chunk[..split]) {
+                for (dst, src) in a.iter_mut().zip(&output[..split]) {
                     dst.write(*src);
                 }
-                for (dst, src) in b.iter_mut().zip(&self.chunk[split..]) {
+                for (dst, src) in b.iter_mut().zip(&output[split..]) {
                     dst.write(*src);
                 }
                 // SAFETY: every slot of both slices was initialised above.
@@ -335,30 +412,113 @@ impl Mixer {
         }
     }
 
-    fn seek(&mut self, frame: i64) {
+    fn seek(&mut self, frame: i64, speed: f64) {
         self.position = frame;
         let seconds = frame.max(0) as f64 / self.shared.sample_rate as f64;
         for track in &mut self.tracks {
             track.seek(seconds);
         }
+        self.stretch = if (speed - 1.0).abs() < 1e-6 {
+            None
+        } else {
+            let mut stretch = self.stretch.take().unwrap_or_else(|| Stretch::new(self.shared.sample_rate));
+            // Prime the stretcher so its first output is the seek position.
+            let preroll = stretch.preroll_frames(speed);
+            self.read_source(preroll);
+            stretch.start(&self.source, speed);
+            Some(stretch)
+        };
     }
 
-    fn fill_chunk(&mut self) {
-        self.chunk.fill(0.0);
-        let silent = (-self.position).clamp(0, CHUNK_FRAMES as i64) as usize;
+    /// Reads `frames` song frames into `self.source`, interleaved.
+    fn read_source(&mut self, frames: usize) {
+        self.source.clear();
+        self.source.resize(frames * CHANNELS, 0.0);
+        let silent = (-self.position).clamp(0, frames as i64) as usize;
         let mut any_active = silent > 0;
         for track in &mut self.tracks {
             let offset = if track.drums { 2 } else { 0 };
-            for frame in silent..CHUNK_FRAMES {
+            for frame in silent..frames {
                 let Some((l, r)) = track.next_frame() else { break };
                 any_active = true;
                 let i = frame * CHANNELS + offset;
-                self.chunk[i] += l;
-                self.chunk[i + 1] += r;
+                self.source[i] += l;
+                self.source[i + 1] += r;
             }
         }
-        self.position += CHUNK_FRAMES as i64;
+        self.position += frames as i64;
         self.shared.finished.store(!any_active, Relaxed);
+    }
+}
+
+/// Pitch preserving time stretch of the 4 mixer channels.
+struct Stretch {
+    inner: AudioStretch<f32>,
+    speed: f64,
+    /// Fractional output frames carried between chunks.
+    carry: f64,
+    input: Vec<Vec<f32>>,
+    output: Vec<Vec<f32>>,
+    interleaved: Vec<f32>,
+}
+
+impl Stretch {
+    fn new(sample_rate: u32) -> Self {
+        let mut inner = AudioStretch::new();
+        // Phones get the lighter preset; it still sounds natural for music.
+        if cfg!(any(target_os = "android", target_os = "ios")) {
+            inner.preset_cheaper(CHANNELS, sample_rate as f32, false);
+        } else {
+            inner.preset_default(CHANNELS, sample_rate as f32, false);
+        }
+        Self {
+            inner,
+            speed: 1.0,
+            carry: 0.0,
+            input: vec![Vec::new(); CHANNELS],
+            output: vec![Vec::new(); CHANNELS],
+            interleaved: Vec::new(),
+        }
+    }
+
+    fn preroll_frames(&self, speed: f64) -> usize {
+        self.inner.output_seek_length(speed as f32)
+    }
+
+    /// Restarts at the first frame of `preroll` (from [`Self::preroll_frames`]).
+    fn start(&mut self, preroll: &[f32], speed: f64) {
+        self.speed = speed;
+        self.carry = 0.0;
+        let frames = self.deinterleave(preroll);
+        self.inner.output_seek(&self.input, frames);
+    }
+
+    /// Stretches interleaved song frames; returns interleaved output frames.
+    fn process(&mut self, source: &[f32]) -> &[f32] {
+        let in_frames = self.deinterleave(source);
+        let exact = in_frames as f64 / self.speed + self.carry;
+        let out_frames = exact.floor() as usize;
+        self.carry = exact - out_frames as f64;
+        for channel in &mut self.output {
+            channel.resize(out_frames, 0.0);
+        }
+        self.inner.process(&self.input, in_frames, &mut self.output, out_frames);
+        self.interleaved.resize(out_frames * CHANNELS, 0.0);
+        for (i, frame) in self.interleaved.chunks_exact_mut(CHANNELS).enumerate() {
+            for (c, sample) in frame.iter_mut().enumerate() {
+                *sample = self.output[c][i];
+            }
+        }
+        &self.interleaved
+    }
+
+    fn deinterleave(&mut self, source: &[f32]) -> usize {
+        let frames = source.len() / CHANNELS;
+        for (c, channel) in self.input.iter_mut().enumerate() {
+            channel.clear();
+            channel.extend(source.iter().skip(c).step_by(CHANNELS));
+        }
+        frames
     }
 }
 
@@ -405,7 +565,12 @@ impl Track {
             hint.with_extension(ext);
         }
         let probed = symphonia::default::get_probe()
-            .format(&hint, stream, &FormatOptions { enable_gapless: true, ..Default::default() }, &MetadataOptions::default())
+            .format(
+                &hint,
+                stream,
+                &FormatOptions { enable_gapless: true, ..Default::default() },
+                &MetadataOptions::default(),
+            )
             .context("unsupported audio format")?;
         let reader = probed.format;
         let (params, id) = reader
@@ -527,6 +692,31 @@ mod tests {
         wav.extend_from_slice(&(data.len() as u32).to_le_bytes());
         wav.extend_from_slice(&data);
         std::fs::write(path, wav).unwrap();
+    }
+
+    #[test]
+    fn stretch_keeps_pitch_and_scales_length() {
+        let rate = 44_100;
+        let sine = |i: usize| (i as f32 / rate as f32 * 440.0 * std::f32::consts::TAU).sin() * 0.5;
+        let frames = rate * 2;
+        let source: Vec<f32> = (0..frames).flat_map(|i| [sine(i); CHANNELS]).collect();
+
+        let mut stretch = Stretch::new(rate as u32);
+        let preroll = stretch.preroll_frames(0.5);
+        stretch.start(&source[..preroll * CHANNELS], 0.5);
+        let mut output = Vec::new();
+        for chunk in source[preroll * CHANNELS..].chunks(CHUNK_FRAMES * CHANNELS) {
+            output.extend_from_slice(stretch.process(chunk));
+        }
+        let out_frames = output.len() / CHANNELS;
+        let expected = (frames - preroll) * 2;
+        assert!(out_frames.abs_diff(expected) <= 1, "{out_frames} vs {expected}");
+
+        // Same pitch: about 440 rising zero crossings per second of output.
+        let left: Vec<f32> = output.iter().step_by(CHANNELS).copied().collect();
+        let steady = &left[rate / 2..rate * 3 / 2];
+        let crossings = steady.windows(2).filter(|w| w[0] < 0.0 && w[1] >= 0.0).count();
+        assert!((430..=450).contains(&crossings), "{crossings}");
     }
 
     #[test]

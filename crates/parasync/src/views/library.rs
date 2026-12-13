@@ -70,15 +70,17 @@ impl LibraryView {
                             .child(song.title.clone()),
                     )
                     .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(c(theme::TEXT_MUTED))
-                            .truncate()
-                            .child(if song.artist.is_empty() { "Unknown artist".to_string() } else { song.artist.clone() }),
+                        div().text_size(px(12.)).text_color(c(theme::TEXT_MUTED)).truncate().child(
+                            if song.artist.is_empty() { "Unknown artist".to_string() } else { song.artist.clone() },
+                        ),
                     )
-                    .child(div().flex().gap_1().pt(px(2.)).children(song.difficulties.iter().map(|d| {
-                        div().size(px(7.)).rounded_full().bg(c(theme::difficulty_color(&d.name)))
-                    }))),
+                    .child(
+                        div().flex().gap_1().pt(px(2.)).children(
+                            song.difficulties
+                                .iter()
+                                .map(|d| div().size(px(7.)).rounded_full().bg(c(theme::difficulty_color(&d.name)))),
+                        ),
+                    ),
             )
     }
 }
@@ -94,7 +96,8 @@ impl Render for LibraryView {
         let viewport = window.viewport_size();
         let wide = viewport.width >= theme::WIDE;
         let insets = window.insets().safe_area;
-        let content_width = f32::from(viewport.width) - if wide { 88. } else { 0. } - 32. - f32::from(insets.left + insets.right);
+        let content_width =
+            f32::from(viewport.width) - if wide { 88. } else { 0. } - 32. - f32::from(insets.left + insets.right);
         let columns = (((content_width + GAP) / (MIN_CARD + GAP)).floor() as usize).max(2);
         let card_width = px((content_width - GAP * (columns - 1) as f32) / columns as f32);
 
@@ -108,12 +111,11 @@ impl Render for LibraryView {
                     .flex()
                     .flex_col()
                     .child(div().text_size(px(26.)).font_weight(gpui::FontWeight::BOLD).child("Library"))
-                    .child(
-                        div()
-                            .text_size(px(13.))
-                            .text_color(c(theme::TEXT_MUTED))
-                            .child(if scanning { "Scanning\u{2026}".to_string() } else { format!("{total} song{}", if total == 1 { "" } else { "s" }) }),
-                    ),
+                    .child(div().text_size(px(13.)).text_color(c(theme::TEXT_MUTED)).child(if scanning {
+                        "Scanning\u{2026}".to_string()
+                    } else {
+                        format!("{total} song{}", if total == 1 { "" } else { "s" })
+                    })),
             )
             .child(
                 div()
@@ -122,59 +124,64 @@ impl Render for LibraryView {
                     .child(button("library-refresh").icon(Icon::Refresh).on_click(cx.listener(|this, _, _, cx| {
                         this.state.update(cx, |s, cx| s.rescan(cx));
                     })))
-                    .child(button("library-import").icon(Icon::Import).label("Import").primary().on_click(cx.listener(
-                        |this, _, _, cx| {
+                    .child(button("library-import").icon(Icon::Import).label("Import").primary().on_click(
+                        cx.listener(|this, _, _, cx| {
                             this.state.update(cx, |s, cx| s.import_songs(cx));
-                        },
-                    ))),
+                        }),
+                    )),
             );
 
-        let body = if total == 0 && !scanning {
-            div()
-                .flex_1()
-                .flex()
-                .flex_col()
-                .items_center()
-                .child(ui::empty_state(
-                    Icon::Music,
-                    "Your library is empty",
-                    "Download songs from your song server or import .zip files with charts.",
-                ))
-                .child(
-                    div()
-                        .flex()
-                        .gap_3()
-                        .child(button("empty-discover").icon(Icon::Discover).label("Discover songs").primary().on_click(
-                            cx.listener(|_, _, _, cx| cx.emit(LibraryEvent::Discover)),
-                        ))
-                        .child(button("empty-import").icon(Icon::Import).label("Import .zip").on_click(cx.listener(
-                            |this, _, _, cx| this.state.update(cx, |s, cx| s.import_songs(cx)),
-                        ))),
-                )
-                .into_any_element()
-        } else if songs.is_empty() && !scanning {
-            ui::empty_state(Icon::Search, "No matches", "Try another title or artist.").into_any_element()
-        } else {
-            let rows = songs.len().div_ceil(columns);
-            let view = cx.entity();
-            uniform_list("library-grid", rows, move |range, _, cx| {
-                range
-                    .map(|row| {
-                        let start = row * columns;
-                        let cards: Vec<_> = songs[start..(start + columns).min(songs.len())].to_vec();
-                        view.update(cx, |this, cx| {
-                            div()
-                                .flex()
-                                .gap(px(GAP))
-                                .pb(px(GAP))
-                                .children(cards.into_iter().map(|song| this.render_card(song, card_width, cx)))
+        let body =
+            if total == 0 && !scanning {
+                div()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .child(ui::empty_state(
+                        Icon::Music,
+                        "Your library is empty",
+                        "Download songs from your song server or import .zip files with charts.",
+                    ))
+                    .child(
+                        div()
+                            .flex()
+                            .gap_3()
+                            .child(
+                                button("empty-discover")
+                                    .icon(Icon::Discover)
+                                    .label("Discover songs")
+                                    .primary()
+                                    .on_click(cx.listener(|_, _, _, cx| cx.emit(LibraryEvent::Discover))),
+                            )
+                            .child(button("empty-import").icon(Icon::Import).label("Import .zip").on_click(
+                                cx.listener(|this, _, _, cx| this.state.update(cx, |s, cx| s.import_songs(cx))),
+                            )),
+                    )
+                    .into_any_element()
+            } else if songs.is_empty() && !scanning {
+                ui::empty_state(Icon::Search, "No matches", "Try another title or artist.").into_any_element()
+            } else {
+                let rows = songs.len().div_ceil(columns);
+                let view = cx.entity();
+                uniform_list("library-grid", rows, move |range, _, cx| {
+                    range
+                        .map(|row| {
+                            let start = row * columns;
+                            let cards: Vec<_> = songs[start..(start + columns).min(songs.len())].to_vec();
+                            view.update(cx, |this, cx| {
+                                div()
+                                    .flex()
+                                    .gap(px(GAP))
+                                    .pb(px(GAP))
+                                    .children(cards.into_iter().map(|song| this.render_card(song, card_width, cx)))
+                            })
                         })
-                    })
-                    .collect()
-            })
-            .flex_1()
-            .into_any_element()
-        };
+                        .collect()
+                })
+                .flex_1()
+                .into_any_element()
+            };
 
         div()
             .size_full()

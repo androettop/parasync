@@ -7,6 +7,7 @@
     <uses-feature android:name="android.hardware.vulkan.level" android:required="false" android:version="0" />
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.software.midi" android:required="false" />
 
     <application
         android:allowBackup="false"

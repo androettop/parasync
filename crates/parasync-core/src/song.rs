@@ -19,7 +19,7 @@ pub struct Metadata {
     pub complexity: f64,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct AudioFiles {
     pub song_tracks: Vec<String>,
@@ -99,9 +99,7 @@ pub fn decode_text(bytes: &[u8]) -> String {
                 u16::from_be_bytes([c[0], c[1]])
             }
         });
-        char::decode_utf16(units)
-            .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
-            .collect::<String>()
+        char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)).collect::<String>()
     };
     match bytes {
         [0xFF, 0xFE, rest @ ..] => utf16(rest, true),
@@ -146,10 +144,8 @@ mod tests {
 
     #[test]
     fn parses_utf8_and_utf16() {
-        let utf16: Vec<u8> = [0xFF, 0xFE]
-            .into_iter()
-            .chain(SAMPLE.encode_utf16().flat_map(|u| u.to_le_bytes()))
-            .collect();
+        let utf16: Vec<u8> =
+            [0xFF, 0xFE].into_iter().chain(SAMPLE.encode_utf16().flat_map(|u| u.to_le_bytes())).collect();
         for bytes in [SAMPLE.as_bytes().to_vec(), utf16] {
             let song: Rlrr = serde_json::from_str(&decode_text(&bytes)).unwrap();
             assert_eq!(song.recording_metadata.title, "Song");

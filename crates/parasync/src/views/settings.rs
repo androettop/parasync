@@ -1,10 +1,11 @@
-//! Song server, gameplay, lane order and library settings.
+//! Song server, gameplay, MIDI kit, lane order and library settings.
 
 use crate::assets::Icon;
 use crate::state::AppState;
 use crate::theme::{self, c};
 use crate::ui::text_input::{InputEvent, TextInput};
-use crate::ui::{self, button, card, section_title, toggle};
+use crate::ui::{self, button, card, divider, section_title, setting_row, stepper, toggle};
+use crate::views::midi_map::MidiMapEditor;
 use gpui::{div, prelude::*, px, AnyElement, Context, Entity, SharedString, Subscription, Window};
 use parasync_core::instruments;
 use parasync_core::settings::{Settings, SourceMode};
@@ -18,6 +19,7 @@ pub struct SettingsView {
     custom_yaml: Entity<TextInput>,
     source_mode: SourceMode,
     show_all_lanes: bool,
+    midi_map: Entity<MidiMapEditor>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -35,12 +37,14 @@ impl SettingsView {
             input
         });
         let custom_yaml = cx.new(|cx| {
-            let mut input = TextInput::new("display_name: My server\nname: my-server\nsearch_url: ~'https://\u{2026}'", cx)
-                .multiline()
-                .monospace();
+            let mut input =
+                TextInput::new("display_name: My server\nname: my-server\nsearch_url: ~'https://\u{2026}'", cx)
+                    .multiline()
+                    .monospace();
             input.set_text(settings.custom_yaml.clone(), cx);
             input
         });
+        let midi_map = cx.new(|cx| MidiMapEditor::new(state.clone(), None, cx));
         let mut subscriptions = vec![cx.observe(&state, |_, _, cx| cx.notify())];
         for input in [&server_name, &server_domain, &custom_yaml] {
             subscriptions.push(cx.subscribe(input, |this, _, event: &InputEvent, cx| {
@@ -57,6 +61,7 @@ impl SettingsView {
             custom_yaml,
             source_mode: settings.source_mode,
             show_all_lanes: false,
+            midi_map,
             _subscriptions: subscriptions,
         }
     }
@@ -299,8 +304,14 @@ impl SettingsView {
         let dir = self.state.read(cx).songs_dir();
         card()
             .child(
-                row("Library folder")
-                    .child(div().max_w(px(260.)).text_size(px(12.)).text_color(c(theme::TEXT_MUTED)).truncate().child(dir.display().to_string())),
+                setting_row("Library folder").child(
+                    div()
+                        .max_w(px(260.))
+                        .text_size(px(12.))
+                        .text_color(c(theme::TEXT_MUTED))
+                        .truncate()
+                        .child(dir.display().to_string()),
+                ),
             )
             .child(divider())
             .child(
@@ -309,17 +320,25 @@ impl SettingsView {
                     .flex_wrap()
                     .gap_2()
                     .p_3()
-                    .child(button("settings-import").icon(Icon::Import).label("Import .zip").compact().on_click(cx.listener(
-                        |this, _, _, cx| this.state.update(cx, |s, cx| s.import_songs(cx)),
-                    )))
+                    .child(
+                        button("settings-import")
+                            .icon(Icon::Import)
+                            .label("Import .zip")
+                            .compact()
+                            .on_click(cx.listener(|this, _, _, cx| this.state.update(cx, |s, cx| s.import_songs(cx)))),
+                    )
                     .when(cfg!(not(target_os = "android")), |d| {
-                        d.child(button("settings-folder").icon(Icon::Folder).label("Change folder").compact().on_click(cx.listener(
-                            |this, _, _, cx| this.state.update(cx, |s, cx| s.choose_songs_dir(cx)),
-                        )))
+                        d.child(button("settings-folder").icon(Icon::Folder).label("Change folder").compact().on_click(
+                            cx.listener(|this, _, _, cx| this.state.update(cx, |s, cx| s.choose_songs_dir(cx))),
+                        ))
                     })
-                    .child(button("settings-rescan").icon(Icon::Refresh).label("Rescan").compact().on_click(cx.listener(
-                        |this, _, _, cx| this.state.update(cx, |s, cx| s.rescan(cx)),
-                    ))),
+                    .child(
+                        button("settings-rescan")
+                            .icon(Icon::Refresh)
+                            .label("Rescan")
+                            .compact()
+                            .on_click(cx.listener(|this, _, _, cx| this.state.update(cx, |s, cx| s.rescan(cx)))),
+                    ),
             )
     }
 
@@ -332,19 +351,12 @@ impl SettingsView {
         inc: fn(&mut Settings),
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        row(label).child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(button(SharedString::from(format!("{id}-dec"))).icon(Icon::Minus).compact().on_click(cx.listener(
-                    move |this, _, _, cx| this.update(cx, dec),
-                )))
-                .child(div().w(px(70.)).flex().justify_center().text_size(px(14.)).font_weight(gpui::FontWeight::SEMIBOLD).child(value))
-                .child(button(SharedString::from(format!("{id}-inc"))).icon(Icon::Plus).compact().on_click(cx.listener(
-                    move |this, _, _, cx| this.update(cx, inc),
-                ))),
-        )
+        setting_row(label).child(stepper(
+            id,
+            value,
+            cx.listener(move |this, _, _, cx| this.update(cx, dec)),
+            cx.listener(move |this, _, _, cx| this.update(cx, inc)),
+        ))
     }
 
     fn switch(
@@ -355,7 +367,7 @@ impl SettingsView {
         flip: fn(&mut Settings),
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        row(label).child(toggle(id, on).on_click(cx.listener(move |this, _, _, cx| this.update(cx, flip))))
+        setting_row(label).child(toggle(id, on).on_click(cx.listener(move |this, _, _, cx| this.update(cx, flip))))
     }
 }
 
@@ -379,21 +391,6 @@ fn lane_move(
             }
         }))
         .into_any_element()
-}
-
-fn row(label: &'static str) -> gpui::Div {
-    div()
-        .flex()
-        .items_center()
-        .justify_between()
-        .gap_3()
-        .px_4()
-        .min_h(px(56.))
-        .child(div().text_size(px(15.)).child(label))
-}
-
-fn divider() -> gpui::Div {
-    div().h(px(1.)).mx_4().bg(c(theme::BORDER))
 }
 
 fn field(label: &'static str, input: AnyElement) -> gpui::Div {
@@ -428,12 +425,17 @@ impl Render for SettingsView {
                             .flex()
                             .flex_col()
                             .gap_3()
-                            .child(div().text_size(px(26.)).font_weight(gpui::FontWeight::BOLD).pb_2().child("Settings"))
+                            .child(
+                                div().text_size(px(26.)).font_weight(gpui::FontWeight::BOLD).pb_2().child("Settings"),
+                            )
                             .child(section_title("Song server"))
                             .child(self.server_section(cx))
                             .child(div().h(px(8.)))
                             .child(section_title("Gameplay"))
                             .child(self.gameplay_section(cx))
+                            .child(div().h(px(8.)))
+                            .child(section_title("MIDI kit"))
+                            .child(card().child(self.midi_map.clone()))
                             .child(div().h(px(8.)))
                             .child(section_title("Lane order"))
                             .child(self.lanes_section(cx))

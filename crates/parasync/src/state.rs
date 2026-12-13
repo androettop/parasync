@@ -5,6 +5,7 @@ use gpui::{App, AppContext, Context, Entity, PathPromptOptions, SharedString, Ta
 use parasync_core::downloads::{self, Progress};
 use parasync_core::library::{self, LocalSong};
 use parasync_core::remote::RemoteSong;
+use parasync_core::scoring::{Record, RecordBook};
 use parasync_core::settings::Settings;
 use parasync_core::thumbnails;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -36,6 +37,8 @@ enum Cover {
 pub struct AppState {
     pub paths: Paths,
     pub settings: Settings,
+    /// Best score of every song difficulty.
+    pub records: RecordBook,
     pub songs: Vec<Arc<LocalSong>>,
     pub scanning: bool,
     pub downloads: BTreeMap<String, Download>,
@@ -50,10 +53,12 @@ impl AppState {
     pub fn new(cx: &mut App) -> Entity<Self> {
         let paths = crate::platform::paths();
         let settings = Settings::load(&paths.settings);
+        let records = RecordBook::load(&paths.records());
         cx.new(|cx| {
             let mut state = Self {
                 paths,
                 settings,
+                records,
                 songs: Vec::new(),
                 scanning: false,
                 downloads: BTreeMap::new(),
@@ -79,10 +84,7 @@ impl AppState {
         let thumbs = self.paths.thumbnails();
         cx.notify();
         self.scan_task = Some(cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { library::scan(&root, Some(&thumbs)) })
-                .await;
+            let result = cx.background_executor().spawn(async move { library::scan(&root, Some(&thumbs)) }).await;
             this.update(cx, |this, cx| {
                 this.scanning = false;
                 match result {
@@ -105,6 +107,18 @@ impl AppState {
             self.rescan(cx);
         }
         cx.notify();
+    }
+
+    /// Stores a finished run. Returns true when it is a new best.
+    pub fn submit_record(&mut self, song: &str, difficulty: &str, record: Record, cx: &mut Context<Self>) -> bool {
+        let best = self.records.submit(song, difficulty, record);
+        if best {
+            if let Err(err) = self.records.save(&self.paths.records()) {
+                self.show_error(format!("Could not save the score: {err:#}"), cx);
+            }
+            cx.notify();
+        }
+        best
     }
 
     pub fn show_message(&mut self, message: impl Into<SharedString>, cx: &mut Context<Self>) {
@@ -155,7 +169,9 @@ impl AppState {
         });
         let root = self.songs_dir();
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(paths))) = picked.await else { return };
+            let Ok(Ok(Some(paths))) = picked.await else {
+                return;
+            };
             this.update(cx, |this, cx| this.show_message("Importing\u{2026}", cx)).ok();
             let results = cx
                 .background_executor()

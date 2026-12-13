@@ -96,12 +96,7 @@ pub fn scan(root: &Path, thumbnails: Option<&Path>) -> Result<Vec<LocalSong>> {
             .flat_map(|h| h.join().unwrap_or_default())
             .collect()
     });
-    songs.sort_by(|a, b| {
-        a.title
-            .to_lowercase()
-            .cmp(&b.title.to_lowercase())
-            .then_with(|| a.key.cmp(&b.key))
-    });
+    songs.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()).then_with(|| a.key.cmp(&b.key)));
     Ok(songs)
 }
 
@@ -127,17 +122,12 @@ pub fn load_song(dir: &Path) -> Result<Option<LocalSong>> {
         .collect();
     difficulties.sort_by_key(|d| (difficulty_rank(&d.name), d.name.clone()));
 
-    let header = charts
-        .iter()
-        .find_map(|c| RlrrHeader::load(c).ok())
-        .context("no readable chart")?;
+    let header = charts.iter().find_map(|c| RlrrHeader::load(c).ok()).context("no readable chart")?;
     let meta = header.recording_metadata;
     let key = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let cover = Some(dir.join(&meta.cover_image_path)).filter(|p| !meta.cover_image_path.is_empty() && p.is_file());
-    let remote_id = fs::read(dir.join(MANIFEST))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Manifest>(&b).ok())
-        .map(|m| m.id);
+    let remote_id =
+        fs::read(dir.join(MANIFEST)).ok().and_then(|b| serde_json::from_slice::<Manifest>(&b).ok()).map(|m| m.id);
 
     Ok(Some(LocalSong {
         title: if meta.title.trim().is_empty() { key.clone() } else { meta.title.trim().to_string() },
@@ -183,10 +173,7 @@ pub fn clean_scratch(root: &Path) {
 /// Installs every song contained in a zip archive. Returns the installed
 /// folders. `remote_id` is recorded in the manifest of each song.
 pub fn install_zip(zip_path: &Path, root: &Path, remote_id: Option<&str>) -> Result<Vec<PathBuf>> {
-    let fallback_name = zip_path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "song".into());
+    let fallback_name = zip_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "song".into());
     let scratch = scratch_dir(root, "extract")?;
     let result = (|| {
         let file = fs::File::open(zip_path).with_context(|| format!("opening {}", zip_path.display()))?;
@@ -255,12 +242,14 @@ fn find_song_dirs(dir: &Path) -> Result<Vec<PathBuf>> {
 }
 
 fn sanitize(name: &str) -> String {
-    let clean: String = name
-        .chars()
-        .map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c })
-        .collect();
+    let clean: String =
+        name.chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
     let clean = clean.trim().trim_start_matches('.').to_string();
-    if clean.is_empty() { "song".into() } else { clean }
+    if clean.is_empty() {
+        "song".into()
+    } else {
+        clean
+    }
 }
 
 fn unique_dir(root: &Path, name: &str) -> PathBuf {
@@ -292,7 +281,9 @@ mod tests {
     use std::io::Write;
 
     fn chart_json(title: &str) -> String {
-        format!(r#"{{"recordingMetadata": {{"title": "{title}", "artist": "A", "coverImagePath": "c.png", "length": 10}}, "events": []}}"#)
+        format!(
+            r#"{{"recordingMetadata": {{"title": "{title}", "artist": "A", "coverImagePath": "c.png", "length": 10}}, "events": []}}"#
+        )
     }
 
     fn make_zip(path: &Path, files: &[(&str, &str)]) {
@@ -311,7 +302,14 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
 
         let nested = tmp.path().join("nested.zip");
-        make_zip(&nested, &[("My Song/My Song_Expert.rlrr", &chart_json("My Song")), ("My Song/My Song_Easy.rlrr", &chart_json("My Song")), ("My Song/c.png", "x")]);
+        make_zip(
+            &nested,
+            &[
+                ("My Song/My Song_Expert.rlrr", &chart_json("My Song")),
+                ("My Song/My Song_Easy.rlrr", &chart_json("My Song")),
+                ("My Song/c.png", "x"),
+            ],
+        );
         let flat = tmp.path().join("Flat.zip");
         make_zip(&flat, &[("x_Hard.rlrr", &chart_json("Flat"))]);
 

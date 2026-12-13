@@ -1,5 +1,6 @@
 //! User settings, stored as JSON.
 
+use crate::midi::MidiMap;
 use crate::remote::{compatible_server_config, is_valid_domain, RepoConfig};
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
@@ -34,6 +35,8 @@ pub struct Settings {
     pub hit_effects: bool,
     pub mute_drums: bool,
     pub lead_in_seconds: f32,
+    /// Which instrument each pad of a MIDI kit plays.
+    pub midi_map: MidiMap,
 }
 
 impl Default for Settings {
@@ -52,33 +55,29 @@ impl Default for Settings {
             hit_effects: true,
             mute_drums: false,
             lead_in_seconds: 2.0,
+            midi_map: MidiMap::default(),
         }
     }
 }
 
 impl Settings {
     pub fn load(path: &Path) -> Self {
-        std::fs::read(path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+        std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default()
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
-        std::fs::rename(tmp, path)?;
-        Ok(())
+        write_atomic(path, &serde_json::to_vec_pretty(self)?)
     }
 
     /// The YAML that describes the configured song server, if any.
     pub fn repo_yaml(&self) -> Option<String> {
         match self.source_mode {
             SourceMode::Compatible if !self.server_domain.trim().is_empty() => {
-                let name = if self.server_name.trim().is_empty() { self.server_domain.trim() } else { self.server_name.trim() };
+                let name = if self.server_name.trim().is_empty() {
+                    self.server_domain.trim()
+                } else {
+                    self.server_name.trim()
+                };
                 Some(compatible_server_config(name, &self.server_domain))
             }
             SourceMode::Custom if !self.custom_yaml.trim().is_empty() => Some(self.custom_yaml.clone()),
@@ -96,6 +95,17 @@ impl Settings {
         }
         self.repo_yaml().map(|yaml| RepoConfig::from_yaml(&yaml)).transpose()
     }
+}
+
+/// Writes a file through a temporary copy, so a crash never leaves it half written.
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(tmp, path)?;
+    Ok(())
 }
 
 #[cfg(test)]

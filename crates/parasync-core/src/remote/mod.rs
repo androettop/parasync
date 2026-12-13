@@ -30,9 +30,8 @@ pub struct ResponseConfig {
     pub fields: BTreeMap<String, String>,
 }
 
-pub const FIELDS: &[&str] = &[
-    "id", "uploadedAt", "uploadedBy", "title", "artist", "downloads", "coverUrl", "difficulties", "downloadUrl",
-];
+pub const FIELDS: &[&str] =
+    &["id", "uploadedAt", "uploadedBy", "title", "artist", "downloads", "coverUrl", "difficulties", "downloadUrl"];
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct RemoteSong {
@@ -58,7 +57,8 @@ pub enum SortBy {
 }
 
 impl SortBy {
-    pub const ALL: [SortBy; 5] = [SortBy::UploadedAt, SortBy::Downloads, SortBy::Title, SortBy::Artist, SortBy::UploadedBy];
+    pub const ALL: [SortBy; 5] =
+        [SortBy::UploadedAt, SortBy::Downloads, SortBy::Title, SortBy::Artist, SortBy::UploadedBy];
 
     pub fn key(self) -> &'static str {
         match self {
@@ -269,7 +269,12 @@ mod tests {
     fn compatible_template_round_trip() {
         let config = RepoConfig::from_yaml(&compatible_server_config("Sample", "sampleapi.com")).unwrap();
         let url = config
-            .search_url(&SearchParams { query: "metal band".into(), page: 2, page_size: 20, sort_by: SortBy::Downloads })
+            .search_url(&SearchParams {
+                query: "metal band".into(),
+                page: 2,
+                page_size: 20,
+                sort_by: SortBy::Downloads,
+            })
             .unwrap();
         assert_eq!(
             url,
@@ -306,9 +311,7 @@ mod tests {
         let domain = std::env::var("PARASYNC_TEST_DOMAIN").expect("PARASYNC_TEST_DOMAIN");
         let config = RepoConfig::from_yaml(&compatible_server_config("Live", &domain)).unwrap();
         for sort_by in SortBy::ALL {
-            let songs = config
-                .search(&SearchParams { query: String::new(), page: 1, page_size: 5, sort_by })
-                .unwrap();
+            let songs = config.search(&SearchParams { query: String::new(), page: 1, page_size: 5, sort_by }).unwrap();
             assert!(!songs.is_empty(), "{sort_by:?}");
             assert!(songs.iter().all(|s| !s.id.is_empty() && s.download_url.ends_with(".zip")));
         }

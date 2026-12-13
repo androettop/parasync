@@ -66,7 +66,8 @@ impl std::fmt::Display for Tok {
 }
 
 const OPS: &[&str] = &[
-    "||", "==", "!=", "<=", ">=", "&&", "(", ")", "[", "]", ",", ".", "?", ":", "+", "-", "*", "/", "%", "^", "<", ">", "!",
+    "||", "==", "!=", "<=", ">=", "&&", "(", ")", "[", "]", ",", ".", "?", ":", "+", "-", "*", "/", "%", "^", "<", ">",
+    "!",
 ];
 
 fn tokenize(src: &str) -> Result<Vec<Tok>> {
@@ -113,10 +114,8 @@ fn tokenize(src: &str) -> Result<Vec<Tok>> {
             out.push(Tok::Ident(chars[start..i].iter().collect()));
         } else {
             let rest: String = chars[i..chars.len().min(i + 2)].iter().collect();
-            let op = OPS
-                .iter()
-                .find(|op| rest.starts_with(**op))
-                .ok_or_else(|| anyhow!("unexpected character `{c}`"))?;
+            let op =
+                OPS.iter().find(|op| rest.starts_with(**op)).ok_or_else(|| anyhow!("unexpected character `{c}`"))?;
             i += op.len();
             out.push(Tok::Op(op));
         }
@@ -333,9 +332,9 @@ fn evaluate(ast: &Ast, vars: &Map<String, Value>) -> Result<Val> {
             Some(v) => Val::Data(v.clone()),
             None => builtin(name).ok_or_else(|| anyhow!("unknown variable `{name}`"))?,
         },
-        Ast::Array(items) => Val::Data(Value::Array(
-            items.iter().map(|i| evaluate(i, vars)?.data()).collect::<Result<_>>()?,
-        )),
+        Ast::Array(items) => {
+            Val::Data(Value::Array(items.iter().map(|i| evaluate(i, vars)?.data()).collect::<Result<_>>()?))
+        }
         Ast::Member(obj, key) => {
             let obj = evaluate(obj, vars)?.data()?;
             let key = evaluate(key, vars)?.data()?;
@@ -355,14 +354,26 @@ fn evaluate(ast: &Ast, vars: &Map<String, Value>) -> Result<Val> {
         }
         Ast::And(a, b) => {
             let a = evaluate(a, vars)?.data()?;
-            if !truthy(&a) { Val::Data(a) } else { evaluate(b, vars)? }
+            if !truthy(&a) {
+                Val::Data(a)
+            } else {
+                evaluate(b, vars)?
+            }
         }
         Ast::Or(a, b) => {
             let a = evaluate(a, vars)?.data()?;
-            if truthy(&a) { Val::Data(a) } else { evaluate(b, vars)? }
+            if truthy(&a) {
+                Val::Data(a)
+            } else {
+                evaluate(b, vars)?
+            }
         }
         Ast::Cond(c, yes, no) => {
-            if truthy(&evaluate(c, vars)?.data()?) { evaluate(yes, vars)? } else { evaluate(no, vars)? }
+            if truthy(&evaluate(c, vars)?.data()?) {
+                evaluate(yes, vars)?
+            } else {
+                evaluate(no, vars)?
+            }
         }
         Ast::Binary(op, a, b) => {
             let a = evaluate(a, vars)?.data()?;
@@ -562,8 +573,16 @@ fn builtin(name: &str) -> Option<Val> {
         "upper" => func(|a| Ok(Val::Data(Value::String(to_text(&arg(a, 0)?).to_uppercase())))),
         "string" => func(|a| Ok(Val::Data(Value::String(to_text(&arg(a, 0)?))))),
         "number" => func(|a| Ok(Val::Data(number(to_number(&arg(a, 0)?))))),
-        "min" => func(|a| Ok(Val::Data(number(a.iter().filter_map(|v| v.clone().data().ok()).map(|v| to_number(&v)).fold(f64::INFINITY, f64::min))))),
-        "max" => func(|a| Ok(Val::Data(number(a.iter().filter_map(|v| v.clone().data().ok()).map(|v| to_number(&v)).fold(f64::NEG_INFINITY, f64::max))))),
+        "min" => func(|a| {
+            Ok(Val::Data(number(
+                a.iter().filter_map(|v| v.clone().data().ok()).map(|v| to_number(&v)).fold(f64::INFINITY, f64::min),
+            )))
+        }),
+        "max" => func(|a| {
+            Ok(Val::Data(number(
+                a.iter().filter_map(|v| v.clone().data().ok()).map(|v| to_number(&v)).fold(f64::NEG_INFINITY, f64::max),
+            )))
+        }),
         "floor" => math(f64::floor),
         "ceil" => math(f64::ceil),
         "round" => math(f64::round),
@@ -595,7 +614,10 @@ mod tests {
 
     #[test]
     fn concatenation_and_arithmetic() {
-        let v = run("'a=' || encodeURIComponent(q) || '&o=' || ((page - 1) * size)", json!({"q": "a b&c", "page": 3, "size": 20}));
+        let v = run(
+            "'a=' || encodeURIComponent(q) || '&o=' || ((page - 1) * size)",
+            json!({"q": "a b&c", "page": 3, "size": 20}),
+        );
         assert_eq!(v, json!("a=a%20b%26c&o=40"));
         assert_eq!(run("1 + 2 * 3 ^ 2", json!({})), json!(19));
         assert_eq!(run("'x' + 1", json!({})), json!("x1"));

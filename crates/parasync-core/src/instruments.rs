@@ -110,23 +110,23 @@ pub fn lookup(class: &str) -> &'static Instrument {
         .unwrap_or(&UNKNOWN)
 }
 
+/// Family of a class: the class without size or number,
+/// `BP_Crash17_C` -> `BP_Crash`, `BP_FloorTom2_C` -> `BP_FloorTom`.
+pub fn family(class: &str) -> &str {
+    class.trim_end_matches("_C").trim_end_matches(|c: char| c.is_ascii_digit())
+}
+
 /// Human readable name for any class, including unknown ones.
 pub fn display_name(class: &str) -> String {
     if let Some(found) = CATALOGUE.iter().find(|i| i.class == class) {
         return found.name.to_string();
     }
-    class
-        .trim_start_matches("BP_")
-        .trim_end_matches("_C")
-        .replace('_', " ")
+    class.trim_start_matches("BP_").trim_end_matches("_C").replace('_', " ")
 }
 
 /// Position of a class in the default lane order.
 pub fn default_rank(class: &str) -> usize {
-    CATALOGUE
-        .iter()
-        .position(|i| i.class == class)
-        .unwrap_or(CATALOGUE.len())
+    CATALOGUE.iter().position(|i| i.class == class).unwrap_or(CATALOGUE.len())
 }
 
 /// Orders lane classes: first by the user's preferred order, then by the

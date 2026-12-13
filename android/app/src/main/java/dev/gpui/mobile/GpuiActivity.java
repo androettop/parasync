@@ -59,6 +59,9 @@ public class GpuiActivity extends GpuiInputActivity {
         setVolumeControlStream(AudioManager.STREAM_MUSIC);
 
         super.onCreate(savedInstanceState);
+
+        // Electronic drum kits.
+        com.androettop.parasync.MidiBridge.start(this);
     }
 
     /**

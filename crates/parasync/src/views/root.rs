@@ -12,6 +12,7 @@ use gpui::{
     div, prelude::*, px, AnyElement, Context, Entity, Focusable, MouseButton, SharedString, Subscription, Window,
 };
 use parasync_core::library::LocalSong;
+use parasync_core::scoring;
 use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -223,7 +224,13 @@ impl Root {
             meta.push(format!("Charted by {}", song.creator));
         }
 
-        let difficulties = song.difficulties.iter().enumerate().map(|(i, d)| {
+        let records = &self.state.read(cx).records;
+        let bests: Vec<_> = song
+            .difficulties
+            .iter()
+            .map(|d| records.best(&song.key, &d.name).map(|r| (scoring::rank(r.accuracy), ui::format_score(r.score))))
+            .collect();
+        let difficulties = song.difficulties.iter().zip(bests).enumerate().map(|(i, (d, best))| {
             let song = song.clone();
             let color = theme::difficulty_color(&d.name);
             div()
@@ -242,6 +249,16 @@ impl Root {
                 .active(|s| s.opacity(0.8))
                 .child(div().size(px(10.)).rounded_full().bg(c(color)))
                 .child(div().flex_1().text_size(px(15.)).font_weight(gpui::FontWeight::SEMIBOLD).child(d.name.clone()))
+                .children(best.map(|(rank, score)| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .text_size(px(13.))
+                        .text_color(c(theme::TEXT_MUTED))
+                        .child(score)
+                        .child(div().font_weight(gpui::FontWeight::BOLD).text_color(c(theme::ACCENT)).child(rank))
+                }))
                 .child(ui::icon(Icon::Play, px(18.), c(color)))
                 .on_click(cx.listener(move |this, _, window, cx| this.play(song.clone(), i, window, cx)))
         });
@@ -252,13 +269,21 @@ impl Root {
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(div().flex_1().text_size(px(13.)).text_color(c(theme::TEXT_MUTED)).child("Delete this song from your device?"))
-                .child(button("sheet-cancel-delete").label("Cancel").compact().on_click(cx.listener(|this, _, _, cx| {
-                    if let Some(sheet) = &mut this.sheet {
-                        sheet.confirm_delete = false;
-                    }
-                    cx.notify();
-                })))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(px(13.))
+                        .text_color(c(theme::TEXT_MUTED))
+                        .child("Delete this song from your device?"),
+                )
+                .child(button("sheet-cancel-delete").label("Cancel").compact().on_click(cx.listener(
+                    |this, _, _, cx| {
+                        if let Some(sheet) = &mut this.sheet {
+                            sheet.confirm_delete = false;
+                        }
+                        cx.notify();
+                    },
+                )))
                 .child(button("sheet-confirm-delete").label("Delete").variant(Variant::Danger).compact().on_click(
                     cx.listener(move |this, _, _, cx| {
                         this.state.update(cx, |s, cx| s.delete_song(&song, cx));
@@ -271,14 +296,14 @@ impl Root {
             div()
                 .flex()
                 .justify_center()
-                .child(button("sheet-delete").icon(Icon::Trash).label("Delete").ghost().compact().on_click(cx.listener(
-                    |this, _, _, cx| {
+                .child(button("sheet-delete").icon(Icon::Trash).label("Delete").ghost().compact().on_click(
+                    cx.listener(|this, _, _, cx| {
                         if let Some(sheet) = &mut this.sheet {
                             sheet.confirm_delete = true;
                         }
                         cx.notify();
-                    },
-                )))
+                    }),
+                ))
                 .into_any_element()
         };
 
@@ -289,17 +314,23 @@ impl Root {
             .when(!wide, |d| d.items_center().text_center())
             .child(div().text_size(px(22.)).font_weight(gpui::FontWeight::BOLD).child(song.title.clone()))
             .child(div().text_size(px(15.)).text_color(c(theme::TEXT_MUTED)).child(song.artist.clone()))
-            .when(!meta.is_empty(), |d| d.child(div().text_size(px(12.)).text_color(c(theme::TEXT_FAINT)).child(meta.join(" \u{b7} "))));
+            .when(!meta.is_empty(), |d| {
+                d.child(div().text_size(px(12.)).text_color(c(theme::TEXT_FAINT)).child(meta.join(" \u{b7} ")))
+            });
 
         // Landscape phones: cover and details on the left, difficulties on the right.
         let side_by_side = wide && viewport.height < px(600.);
-        let close = div().flex().justify_end().child(button("sheet-close").icon(Icon::Close).ghost().compact().on_click(
-            cx.listener(|this, _, _, cx| {
+        let close = div().flex().justify_end().child(
+            button("sheet-close").icon(Icon::Close).ghost().compact().on_click(cx.listener(|this, _, _, cx| {
                 this.sheet = None;
                 cx.notify();
-            }),
-        ));
-        let cover_el = cover(song.cover.clone().or(song.thumbnail.clone()), if side_by_side { px(140.) } else { cover_size }, &song.key);
+            })),
+        );
+        let cover_el = cover(
+            song.cover.clone().or(song.thumbnail.clone()),
+            if side_by_side { px(140.) } else { cover_size },
+            &song.key,
+        );
         let picker = div()
             .flex()
             .flex_col()
@@ -327,10 +358,7 @@ impl Root {
                     .rounded(px(20.))
             })
             .when(!wide, |d| {
-                d.w_full()
-                    .max_h(viewport.height - insets.top - px(24.))
-                    .rounded_t(px(24.))
-                    .pb(insets.bottom + px(20.))
+                d.w_full().max_h(viewport.height - insets.top - px(24.)).rounded_t(px(24.)).pb(insets.bottom + px(20.))
             });
         let panel = if side_by_side {
             panel.child(
@@ -414,8 +442,12 @@ impl Render for Root {
         let wide = window.viewport_size().width >= theme::WIDE;
         let screen: AnyElement = match self.tab {
             Tab::Library => self.library.clone().into_any_element(),
-            Tab::Discover => self.discover.clone().map(|v| v.into_any_element()).unwrap_or_else(|| div().into_any_element()),
-            Tab::Settings => self.settings.clone().map(|v| v.into_any_element()).unwrap_or_else(|| div().into_any_element()),
+            Tab::Discover => {
+                self.discover.clone().map(|v| v.into_any_element()).unwrap_or_else(|| div().into_any_element())
+            }
+            Tab::Settings => {
+                self.settings.clone().map(|v| v.into_any_element()).unwrap_or_else(|| div().into_any_element())
+            }
         };
 
         let shell = div()

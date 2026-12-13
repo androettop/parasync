@@ -217,7 +217,11 @@ impl DiscoverView {
                                     .flex()
                                     .flex_wrap()
                                     .gap_1()
-                                    .children(song.difficulties.iter().map(|d| ui::chip(d.clone(), theme::difficulty_color(d))))
+                                    .children(
+                                        song.difficulties
+                                            .iter()
+                                            .map(|d| ui::chip(d.clone(), theme::difficulty_color(d))),
+                                    )
                                     .when(song.downloads > 0, |d| {
                                         d.child(
                                             div()
@@ -284,9 +288,12 @@ impl Render for DiscoverView {
                             .child(server_name.clone().unwrap_or_else(|| "No song server".into())),
                     ),
             )
-            .child(button("discover-refresh").icon(Icon::Refresh).disabled(server_name.is_none()).on_click(
-                cx.listener(|this, _, _, cx| this.refresh(Duration::ZERO, cx)),
-            ));
+            .child(
+                button("discover-refresh")
+                    .icon(Icon::Refresh)
+                    .disabled(server_name.is_none())
+                    .on_click(cx.listener(|this, _, _, cx| this.refresh(Duration::ZERO, cx))),
+            );
 
         let content = if config.as_ref().is_ok_and(|c| c.is_none()) {
             div()
@@ -332,13 +339,15 @@ impl Render for DiscoverView {
                             .child(div().text_size(px(14.)).child("Could not reach the song server")),
                     )
                     .child(div().text_size(px(12.)).text_color(c(theme::TEXT_MUTED)).text_center().child(error.clone()))
-                    .child(button("discover-retry").label("Try again").compact().on_click(cx.listener(|this, _, _, cx| {
-                        if this.results.is_empty() {
-                            this.refresh(Duration::ZERO, cx)
-                        } else {
-                            this.load(Duration::ZERO, cx)
-                        }
-                    })))
+                    .child(button("discover-retry").label("Try again").compact().on_click(cx.listener(
+                        |this, _, _, cx| {
+                            if this.results.is_empty() {
+                                this.refresh(Duration::ZERO, cx)
+                            } else {
+                                this.load(Duration::ZERO, cx)
+                            }
+                        },
+                    )))
                     .into_any_element()
             } else if self.loading {
                 div()
@@ -356,7 +365,11 @@ impl Render for DiscoverView {
                     .py_4()
                     .flex()
                     .justify_center()
-                    .child(button("discover-more").label("Load more").on_click(cx.listener(|this, _, _, cx| this.load_more(cx))))
+                    .child(
+                        button("discover-more")
+                            .label("Load more")
+                            .on_click(cx.listener(|this, _, _, cx| this.load_more(cx))),
+                    )
                     .into_any_element()
             } else {
                 div().h(px(24.)).into_any_element()
@@ -370,29 +383,32 @@ impl Render for DiscoverView {
                 .into_any_element()
         };
 
-        let sort_chips = div().id("discover-sort").flex().gap_2().overflow_x_scroll().children(SortBy::ALL.iter().map(|&sort| {
-            let selected = sort == self.sort_by;
-            div()
-                .id(SharedString::from(format!("sort-{}", sort.key())))
-                .flex_none()
-                .px_3()
-                .py(px(6.))
-                .rounded_full()
-                .cursor_pointer()
-                .text_size(px(13.))
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .when(selected, |d| d.bg(theme::accent_gradient()).text_color(c(0xffffff)))
-                .when(!selected, |d| {
-                    d.bg(c(theme::SURFACE_HIGH)).text_color(c(theme::TEXT_MUTED)).hover(|s| s.bg(c(theme::SURFACE_HOVER)))
-                })
-                .child(sort.label())
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if this.sort_by != sort {
-                        this.sort_by = sort;
-                        this.refresh(Duration::ZERO, cx);
-                    }
-                }))
-        }));
+        let sort_chips =
+            div().id("discover-sort").flex().gap_2().overflow_x_scroll().children(SortBy::ALL.iter().map(|&sort| {
+                let selected = sort == self.sort_by;
+                div()
+                    .id(SharedString::from(format!("sort-{}", sort.key())))
+                    .flex_none()
+                    .px_3()
+                    .py(px(6.))
+                    .rounded_full()
+                    .cursor_pointer()
+                    .text_size(px(13.))
+                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .when(selected, |d| d.bg(theme::accent_gradient()).text_color(c(0xffffff)))
+                    .when(!selected, |d| {
+                        d.bg(c(theme::SURFACE_HIGH))
+                            .text_color(c(theme::TEXT_MUTED))
+                            .hover(|s| s.bg(c(theme::SURFACE_HOVER)))
+                    })
+                    .child(sort.label())
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if this.sort_by != sort {
+                            this.sort_by = sort;
+                            this.refresh(Duration::ZERO, cx);
+                        }
+                    }))
+            }));
 
         div()
             .size_full()

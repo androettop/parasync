@@ -1,6 +1,7 @@
 //! ParaSync: a drum chart player built with GPUI.
 
 mod assets;
+mod midi;
 mod platform;
 mod state;
 mod theme;
@@ -14,6 +15,7 @@ pub fn open(cx: &mut App) {
     assets::load_fonts(cx);
     ui::text_input::bind_keys(cx);
     views::player::bind_keys(cx);
+    midi::MidiHub::init(cx);
 
     let bounds = Bounds::centered(None, size(px(1100.), px(760.)), cx);
     let options = WindowOptions {

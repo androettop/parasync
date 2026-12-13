@@ -8,6 +8,7 @@ use gpui::{
 };
 use parasync_core::chart::{Chart, Note, KICK_LANE};
 use parasync_core::instruments::Shape;
+use parasync_core::scoring::{Judge, NoteState};
 use std::sync::Arc;
 
 /// Seconds a note takes from the top of the highway to the hit line at speed 1.
@@ -28,6 +29,8 @@ pub struct HighwayFrame {
     pub effects: bool,
     /// Upper bound for the highway width at the hit line.
     pub max_width: f32,
+    /// Hits from a MIDI kit. Without it every note plays itself.
+    pub judge: Option<Arc<Judge>>,
 }
 
 pub fn highway(frame: HighwayFrame) -> impl IntoElement {
@@ -65,15 +68,16 @@ impl Geometry {
             min_z: 0.,
         };
         // Depth at the bottom edge of the screen.
-        geo.min_z = (-1..=40)
-            .map(|i| -(i as f32) * 0.01)
-            .find(|z| geo.y(*z) >= geo.bottom)
-            .unwrap_or(-0.4);
+        geo.min_z = (-1..=40).map(|i| -(i as f32) * 0.01).find(|z| geo.y(*z) >= geo.bottom).unwrap_or(-0.4);
         geo
     }
 
     fn scale(&self, z: f32) -> f32 {
-        if self.perspective { 1. / (1. + PERSPECTIVE * z) } else { 1. }
+        if self.perspective {
+            1. / (1. + PERSPECTIVE * z)
+        } else {
+            1.
+        }
     }
 
     fn y(&self, z: f32) -> f32 {
@@ -135,7 +139,8 @@ fn centered(cx: f32, cy: f32, w: f32, h: f32) -> Bounds<Pixels> {
 
 /// Deterministic pseudo random number in 0..1 for particle directions.
 fn noise(seed: f64, i: u32) -> f32 {
-    let x = ((seed * 1000.).to_bits() ^ (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    let x =
+        ((seed * 1000.).to_bits() ^ (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     ((x >> 40) as f32) / (1u64 << 24) as f32
 }
 
@@ -158,7 +163,7 @@ fn paint(frame: &HighwayFrame, bounds: Bounds<Pixels>, window: &mut Window, cx: 
     );
 
     // Lane tints, alternating, plus a flash when a lane is hit.
-    let hits = chart.notes_between(now - EFFECT_SECONDS, now + 0.0001);
+    let hits = &recent_hits(frame, now);
     for lane in 0..lanes {
         let u0 = -1. + 2. * lane as f32 / lanes as f32;
         let u1 = u0 + 2. / lanes as f32;
@@ -230,9 +235,15 @@ fn paint(frame: &HighwayFrame, bounds: Bounds<Pixels>, window: &mut Window, cx: 
     paint_receptors(frame, &geo, hits, now, window, cx);
 
     // Notes, far to near so closer ones overlap.
-    let visible = chart.notes_between(now - 0.12, now + geo.lookahead * 1.02);
-    for note in visible.iter().rev() {
-        paint_note(frame, &geo, note, now, window);
+    let visible = chart.note_range(now - 0.12, now + geo.lookahead * 1.02);
+    for index in visible.rev() {
+        let state = frame.judge.as_ref().map_or(NoteState::Pending, |j| j.state(index));
+        let alpha = match state {
+            NoteState::Pending => 1.,
+            NoteState::Missed | NoteState::Skipped => 0.3,
+            NoteState::Hit { .. } => continue,
+        };
+        paint_note(frame, &geo, &chart.notes[index], now, alpha, window);
     }
 
     if frame.effects {
@@ -252,6 +263,25 @@ fn paint(frame: &HighwayFrame, bounds: Bounds<Pixels>, window: &mut Window, cx: 
             gpui::linear_color_stop(color(theme::BG, 0.), 1.),
         ),
     ));
+}
+
+/// Notes played in the last [`EFFECT_SECONDS`], with `time` set to the moment
+/// they were played: the note time, or the real hit time with a MIDI kit.
+fn recent_hits(frame: &HighwayFrame, now: f64) -> Vec<Note> {
+    let chart = &frame.chart;
+    let Some(judge) = &frame.judge else {
+        return chart.notes_between(now - EFFECT_SECONDS, now + 0.0001).to_vec();
+    };
+    // Hits can be early or late by up to the widest window.
+    let slack = 0.5;
+    chart
+        .note_range(now - EFFECT_SECONDS - slack, now + slack)
+        .filter_map(|i| match judge.state(i) {
+            NoteState::Hit { offset, .. } => Some(Note { time: chart.notes[i].time + offset as f64, ..chart.notes[i] }),
+            _ => None,
+        })
+        .filter(|n| n.time > now - EFFECT_SECONDS && n.time <= now)
+        .collect()
 }
 
 fn paint_receptors(frame: &HighwayFrame, geo: &Geometry, hits: &[Note], now: f64, window: &mut Window, cx: &mut App) {
@@ -364,7 +394,7 @@ fn receptor_size(shape: Shape, lane_w: f32) -> (f32, f32, f32) {
     }
 }
 
-fn paint_note(frame: &HighwayFrame, geo: &Geometry, note: &Note, now: f64, window: &mut Window) {
+fn paint_note(frame: &HighwayFrame, geo: &Geometry, note: &Note, now: f64, opacity: f32, window: &mut Window) {
     let z = geo.depth(note.time, now);
     if z > 1.02 || z < geo.min_z {
         return;
@@ -372,7 +402,7 @@ fn paint_note(frame: &HighwayFrame, geo: &Geometry, note: &Note, now: f64, windo
     let s = geo.scale(z);
     let y = geo.y(z);
     // Fade in at the far end and out right after the hit line.
-    let mut alpha = ((1.02 - z) / 0.12).clamp(0., 1.);
+    let mut alpha = ((1.02 - z) / 0.12).clamp(0., 1.) * opacity;
     if z < 0. {
         alpha *= (1. + z / 0.06).clamp(0., 1.);
     }
@@ -419,7 +449,9 @@ fn paint_note(frame: &HighwayFrame, geo: &Geometry, note: &Note, now: f64, windo
     }
 
     let lane = note.lane as usize;
-    let Some(info) = frame.chart.lanes.get(lane) else { return };
+    let Some(info) = frame.chart.lanes.get(lane) else {
+        return;
+    };
     let base = color(info.style.color, alpha);
     let x = geo.x(geo.lane_u(lane), z);
     let lane_w = geo.lane_width(z);
@@ -486,12 +518,8 @@ fn paint_note(frame: &HighwayFrame, geo: &Geometry, note: &Note, now: f64, windo
         Shape::Percussion => {
             let d = (lane_w * 0.6).min(54. * s) * size_k;
             let r = d / 2.;
-            let points = [
-                point(px(x), px(y - r)),
-                point(px(x + r), px(y)),
-                point(px(x), px(y + r)),
-                point(px(x - r), px(y)),
-            ];
+            let points =
+                [point(px(x), px(y - r)), point(px(x + r), px(y)), point(px(x), px(y + r)), point(px(x - r), px(y))];
             glow(window, centered(x, y, d * 0.7, d * 0.7), d * 0.2);
             polygon(window, &points, base);
             let k = 0.45;
@@ -527,7 +555,9 @@ fn paint_hit_effect(chart: &Chart, geo: &Geometry, note: &Note, now: f64, index:
     }
 
     let lane = note.lane as usize;
-    let Some(info) = chart.lanes.get(lane) else { return };
+    let Some(info) = chart.lanes.get(lane) else {
+        return;
+    };
     let base = color(info.style.color, 1.);
     let x = geo.x(geo.lane_u(lane), 0.);
     let y = geo.hit;

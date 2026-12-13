@@ -1,34 +1,50 @@
 //! Full screen player.
+//!
+//! - `session`: the chart, its audio and the score of the current run.
+//! - `highway`: the note highway.
+//! - `hud`: score, judgements and the results card.
+//! - `panel`: practice settings that change without leaving the song.
 
 mod highway;
+mod hud;
+mod panel;
+mod session;
 
 use crate::assets::Icon;
+use crate::midi::{MidiHit, MidiHub};
 use crate::state::AppState;
 use crate::theme::{self, c};
 use crate::ui::{self, button, chip, icon, Variant};
+use crate::views::midi_map::MidiMapEditor;
 use gpui::{
-    actions, canvas, div, img, prelude::*, px, App, Bounds, Context, Entity, EventEmitter, FocusHandle, Focusable,
-    KeyBinding, MouseButton, MouseDownEvent, ObjectFit, Pixels, Task, Window,
+    actions, canvas, div, img, prelude::*, px, AnyElement, App, Bounds, Context, Entity, EventEmitter, FocusHandle,
+    Focusable, KeyBinding, MouseButton, MouseDownEvent, ObjectFit, Pixels, Subscription, Task, Window,
 };
 use highway::{highway, HighwayFrame};
-use parasync_core::audio::AudioPlayer;
-use parasync_core::chart::Chart;
-use parasync_core::instruments;
+use parasync_core::audio::{MAX_SPEED, MIN_SPEED};
 use parasync_core::library::LocalSong;
-use parasync_core::song::Rlrr;
+use parasync_core::scoring::{Grade, Stats};
+use parasync_core::settings::Settings;
+use session::{Loaded, Session};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
-actions!(player, [TogglePlay, Restart, ToggleDrums, Close]);
+actions!(player, [TogglePlay, Restart, ToggleDrums, TogglePanel, SlowDown, SpeedUp, Close]);
 
 const CONTEXT: &str = "Player";
+/// Step of the playback speed controls.
+const SPEED_STEP: f64 = 0.05;
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("space", TogglePlay, Some(CONTEXT)),
         KeyBinding::new("r", Restart, Some(CONTEXT)),
         KeyBinding::new("d", ToggleDrums, Some(CONTEXT)),
+        KeyBinding::new("s", TogglePanel, Some(CONTEXT)),
+        KeyBinding::new("[", SlowDown, Some(CONTEXT)),
+        KeyBinding::new("]", SpeedUp, Some(CONTEXT)),
         KeyBinding::new("escape", Close, Some(CONTEXT)),
     ]);
 }
@@ -37,26 +53,31 @@ pub enum PlayerEvent {
     Closed,
 }
 
-enum Status {
-    Loading,
-    Ready,
-    Failed(String),
+/// Outcome of a run that reached the end of the song.
+struct Finish {
+    /// Score of the run, when a MIDI kit was played.
+    stats: Option<Stats>,
+    /// The run was saved to the records.
+    saved: bool,
+    new_best: bool,
 }
 
 pub struct PlayerView {
     state: Entity<AppState>,
     song: Arc<LocalSong>,
-    difficulty: usize,
-    status: Status,
-    rlrr: Option<Arc<Rlrr>>,
-    chart: Option<Arc<Chart>>,
-    audio: Option<AudioPlayer>,
+    session: Option<Session>,
+    error: Option<String>,
     drums_muted: bool,
-    finished: bool,
-    show_lanes: bool,
+    finish: Option<Finish>,
+    /// Last judged pad hit, shown for a moment.
+    last_grade: Option<(Grade, Instant)>,
+    panel_open: bool,
+    /// MIDI map of the practice panel, created on first use.
+    midi_map: Option<Entity<MidiMapEditor>>,
     focus: FocusHandle,
     progress_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     _load: Option<Task<()>>,
+    _subscriptions: Vec<Subscription>,
 }
 
 impl EventEmitter<PlayerEvent> for PlayerView {}
@@ -69,334 +90,221 @@ impl Focusable for PlayerView {
 
 impl PlayerView {
     pub fn new(state: Entity<AppState>, song: Arc<LocalSong>, difficulty: usize, cx: &mut Context<Self>) -> Self {
-        let drums_muted = state.read(cx).settings.mute_drums;
+        let hub = MidiHub::global(cx);
         let mut view = Self {
+            drums_muted: state.read(cx).settings.mute_drums,
             state,
             song,
-            difficulty,
-            status: Status::Loading,
-            rlrr: None,
-            chart: None,
-            audio: None,
-            drums_muted,
-            finished: false,
-            show_lanes: false,
+            session: None,
+            error: None,
+            finish: None,
+            last_grade: None,
+            panel_open: false,
+            midi_map: None,
             focus: cx.focus_handle(),
             progress_bounds: Rc::new(Cell::new(None)),
             _load: None,
+            _subscriptions: vec![cx.subscribe(&hub, |this, _, hit: &MidiHit, cx| this.on_midi_hit(*hit, cx))],
         };
-        view.load(cx);
+        view.load(difficulty, cx);
         view
     }
 
-    fn load(&mut self, cx: &mut Context<Self>) {
-        let Some(difficulty) = self.song.difficulties.get(self.difficulty) else {
-            self.status = Status::Failed("This song has no charts".into());
-            return;
-        };
-        let path = difficulty.chart.clone();
-        let lane_order = self.state.read(cx).settings.lane_order.clone();
+    fn settings<'a>(&self, cx: &'a App) -> &'a Settings {
+        &self.state.read(cx).settings
+    }
+
+    /// Loads a difficulty. The first one starts the song; later ones replace
+    /// the chart at the current position.
+    fn load(&mut self, difficulty: usize, cx: &mut Context<Self>) {
+        let song = self.song.clone();
+        let lane_order = self.settings(cx).lane_order.clone();
         self._load = Some(cx.spawn(async move |this, cx| {
-            let parsed = cx
-                .background_executor()
-                .spawn(async move {
-                    let rlrr = Rlrr::load(&path)?;
-                    let chart = Chart::build(&rlrr, &lane_order);
-                    anyhow::Ok((Arc::new(rlrr), Arc::new(chart)))
-                })
-                .await;
+            let loaded =
+                cx.background_executor().spawn(async move { Loaded::load(&song, difficulty, &lane_order) }).await;
             this.update(cx, |this, cx| {
-                match parsed.and_then(|(rlrr, chart)| this.start_audio(&rlrr).map(|audio| (rlrr, chart, audio))) {
-                    Ok((rlrr, chart, audio)) => {
-                        audio.seek(-this.lead_in(cx));
-                        audio.play();
-                        this.rlrr = Some(rlrr);
-                        this.chart = Some(chart);
-                        this.audio = Some(audio);
-                        this.status = Status::Ready;
+                let first = this.session.is_none();
+                let result = loaded.and_then(|loaded| match &mut this.session {
+                    Some(session) => session.switch(loaded),
+                    None => {
+                        this.session = Some(Session::new(this.song.clone(), loaded)?);
+                        Ok(())
                     }
-                    Err(err) => this.status = Status::Failed(format!("{err:#}")),
+                });
+                match result {
+                    Ok(()) if first => this.start(cx),
+                    Ok(()) => {}
+                    Err(err) if first => this.error = Some(format!("{err:#}")),
+                    Err(err) => {
+                        this.state.update(cx, |s, cx| s.show_error(format!("Could not load the chart: {err:#}"), cx))
+                    }
                 }
+                this.apply_drum_volume();
+                this.sync_panel(cx);
                 cx.notify();
             })
             .ok();
         }));
     }
 
-    fn start_audio(&self, rlrr: &Rlrr) -> anyhow::Result<AudioPlayer> {
-        let dir = &self.song.dir;
-        let files = &rlrr.audio_file_data;
-        let resolve = |names: &[String]| names.iter().map(|n| dir.join(n)).filter(|p| p.is_file()).collect::<Vec<_>>();
-        let audio = AudioPlayer::open(&resolve(&files.song_tracks), &resolve(&files.drum_tracks))?;
-        audio.set_drum_volume(if self.drums_muted { 0. } else { 1. });
-        Ok(audio)
+    /// Plays the song from the start.
+    fn start(&mut self, cx: &mut Context<Self>) {
+        let lead_in = self.settings(cx).lead_in_seconds.clamp(0., 10.) as f64;
+        let kit_connected = !MidiHub::global(cx).read(cx).devices().is_empty();
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        session.start(lead_in, kit_connected);
+        self.finish = None;
+        self.last_grade = None;
+        self.panel_open = false;
+        cx.notify();
     }
 
-    fn lead_in(&self, cx: &App) -> f64 {
-        self.state.read(cx).settings.lead_in_seconds.clamp(0., 10.) as f64
+    /// Chart time at `instant`, including the user's audio offset.
+    fn chart_time_at(&self, instant: Instant, cx: &App) -> f64 {
+        let offset = self.settings(cx).audio_offset_ms as f64 / 1000.;
+        self.session.as_ref().map_or(0., |s| s.time_at(instant)) - offset
     }
 
-    /// Chart time, including the user's audio offset.
-    fn chart_time(&self, cx: &App) -> f64 {
-        let offset = self.state.read(cx).settings.audio_offset_ms as f64 / 1000.;
-        self.audio.as_ref().map_or(0., |a| a.position()) - offset
+    fn is_playing(&self) -> bool {
+        self.session.as_ref().is_some_and(|s| s.audio.is_playing())
+    }
+
+    fn pause(&self) {
+        if let Some(session) = &self.session {
+            session.audio.pause();
+        }
+    }
+
+    fn apply_drum_volume(&self) {
+        if let Some(session) = &self.session {
+            session.audio.set_drum_volume(if self.drums_muted { 0. } else { 1. });
+        }
+    }
+
+    fn on_midi_hit(&mut self, hit: MidiHit, cx: &mut Context<Self>) {
+        // While paused, pads are free for "Learn" in the practice panel.
+        if !self.is_playing() {
+            return;
+        }
+        let Some(class) = self.settings(cx).midi_map.class_for(hit.note).map(str::to_owned) else {
+            return;
+        };
+        let time = self.chart_time_at(hit.at, cx);
+        if let Some(judgement) = self.session.as_mut().and_then(|s| s.hit(&class, time)) {
+            self.last_grade = Some((judgement.grade, Instant::now()));
+        }
+    }
+
+    /// Called on every frame while playing.
+    fn advance(&mut self, time: f64, cx: &mut Context<Self>) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        session.advance(time);
+        if !session.audio.is_finished() && time < session.chart.duration + 1.5 {
+            return;
+        }
+        session.audio.pause();
+        let record = session.record();
+        let new_best = record.is_some_and(|record| {
+            let (song, difficulty) = (session.song.key.clone(), session.difficulty_name().to_owned());
+            self.state.update(cx, |s, cx| s.submit_record(&song, &difficulty, record, cx))
+        });
+        let stats = session.judge().map(|judge| judge.stats().clone());
+        self.finish = Some(Finish { stats, saved: record.is_some(), new_best });
     }
 
     fn toggle_play(&mut self, _: &TogglePlay, _: &mut Window, cx: &mut Context<Self>) {
-        let lead_in = self.lead_in(cx);
-        let Some(audio) = &self.audio else { return };
-        if audio.is_playing() {
-            audio.pause();
+        if self.finish.is_some() {
+            return self.start(cx);
+        }
+        let Some(session) = &self.session else { return };
+        if session.audio.is_playing() {
+            session.audio.pause();
         } else {
-            if self.finished {
-                self.finished = false;
-                audio.seek(-lead_in);
-            }
-            self.show_lanes = false;
-            audio.play();
+            self.panel_open = false;
+            session.audio.play();
         }
         cx.notify();
     }
 
     fn restart(&mut self, _: &Restart, _: &mut Window, cx: &mut Context<Self>) {
-        let lead_in = self.lead_in(cx);
-        if let Some(audio) = &self.audio {
-            self.finished = false;
-            audio.seek(-lead_in);
-            audio.play();
-        }
-        cx.notify();
+        self.start(cx);
     }
 
     fn toggle_drums(&mut self, _: &ToggleDrums, _: &mut Window, cx: &mut Context<Self>) {
         self.drums_muted = !self.drums_muted;
-        if let Some(audio) = &self.audio {
-            audio.set_drum_volume(if self.drums_muted { 0. } else { 1. });
+        self.apply_drum_volume();
+        cx.notify();
+    }
+
+    fn toggle_panel(&mut self, _: &TogglePanel, _: &mut Window, cx: &mut Context<Self>) {
+        self.set_panel_open(!self.panel_open, cx);
+    }
+
+    fn set_panel_open(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.panel_open = open && self.session.is_some();
+        if self.panel_open {
+            self.pause();
+            self.last_grade = None;
+            if self.midi_map.is_none() {
+                let state = self.state.clone();
+                self.midi_map = Some(cx.new(|cx| MidiMapEditor::new(state, Some(Vec::new()), cx)));
+                self.sync_panel(cx);
+            }
         }
         cx.notify();
     }
 
+    fn change_speed(&mut self, delta: f64, cx: &mut Context<Self>) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        let speed = ((session.audio.speed() + delta) / SPEED_STEP).round() * SPEED_STEP;
+        session.set_speed(speed.clamp(MIN_SPEED, MAX_SPEED));
+        cx.notify();
+    }
+
+    fn slow_down(&mut self, _: &SlowDown, _: &mut Window, cx: &mut Context<Self>) {
+        self.change_speed(-SPEED_STEP, cx);
+    }
+
+    fn speed_up(&mut self, _: &SpeedUp, _: &mut Window, cx: &mut Context<Self>) {
+        self.change_speed(SPEED_STEP, cx);
+    }
+
     fn close(&mut self, _: &Close, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(audio) = &self.audio {
-            audio.pause();
+        if self.panel_open {
+            return self.set_panel_open(false, cx);
         }
+        self.pause();
         cx.emit(PlayerEvent::Closed);
     }
 
     fn seek_to_mouse(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
-        let (Some(bounds), Some(chart), Some(audio)) = (self.progress_bounds.get(), &self.chart, &self.audio) else {
+        let (Some(bounds), Some(session)) = (self.progress_bounds.get(), &mut self.session) else {
             return;
         };
         let fraction = f32::from(event.position.x - bounds.origin.x) / f32::from(bounds.size.width).max(1.);
-        audio.seek(fraction.clamp(0., 1.) as f64 * chart.duration);
-        self.finished = false;
+        session.seek(fraction.clamp(0., 1.) as f64 * session.chart.duration);
+        self.finish = None;
         cx.notify();
     }
 
-    fn move_lane(&mut self, lane: usize, right: bool, cx: &mut Context<Self>) {
-        let (Some(chart), Some(rlrr)) = (&self.chart, &self.rlrr) else { return };
-        let other = if right { lane + 1 } else { lane.wrapping_sub(1) };
-        let (Some(a), Some(b)) = (chart.lanes.get(lane), chart.lanes.get(other)) else { return };
-        let (a, b) = (a.class.clone(), b.class.clone());
-        let rlrr = rlrr.clone();
-        self.state.update(cx, |state, cx| {
-            state.update_settings(cx, |s| s.lane_order = instruments::swap_lanes(&s.lane_order, &a, &b));
-        });
-        self.rebuild_chart(&rlrr, cx);
-    }
-
-    fn reset_lanes(&mut self, cx: &mut Context<Self>) {
-        let Some(rlrr) = self.rlrr.clone() else { return };
-        self.state.update(cx, |state, cx| state.update_settings(cx, |s| s.lane_order.clear()));
-        self.rebuild_chart(&rlrr, cx);
-    }
-
-    fn rebuild_chart(&mut self, rlrr: &Rlrr, cx: &mut Context<Self>) {
-        let order = self.state.read(cx).settings.lane_order.clone();
-        self.chart = Some(Arc::new(Chart::build(rlrr, &order)));
-        cx.notify();
-    }
-
-    fn render_lanes_sheet(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let lanes = self.chart.as_ref().map(|c| c.lanes.clone()).unwrap_or_default();
-        let count = lanes.len();
+    fn render_header(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let difficulty = self.session.as_ref().map(|s| s.difficulty_name().to_owned());
         div()
-            .id("lanes-sheet")
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .w_full()
-            .max_w(px(720.))
-            .p_4()
-            .gap_3()
-            .flex()
-            .flex_col()
-            .rounded(theme::RADIUS)
-            .bg(theme::alpha(theme::SURFACE, 0.97))
-            .border_1()
-            .border_color(c(theme::BORDER))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .gap_3()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .child(div().text_size(px(16.)).font_weight(gpui::FontWeight::BOLD).child("Lane order"))
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(c(theme::TEXT_MUTED))
-                                    .child("Move instruments left or right. Saved for every song."),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_none()
-                            .gap_2()
-                            .child(button("lanes-reset").label("Reset").compact().ghost().on_click(cx.listener(
-                                |this, _, _, cx| this.reset_lanes(cx),
-                            )))
-                            .child(button("lanes-done").label("Done").compact().primary().on_click(cx.listener(
-                                |this, _, _, cx| {
-                                    this.show_lanes = false;
-                                    cx.notify();
-                                },
-                            ))),
-                    ),
-            )
-            .child(
-                div().id("lanes-scroll").overflow_x_scroll().child(
-                    div().flex().gap_2().children(lanes.iter().enumerate().map(|(i, lane)| {
-                        let color = lane.style.color;
-                        div()
-                            .flex()
-                            .flex_col()
-                            .items_center()
-                            .gap_1()
-                            .p_2()
-                            .w(px(92.))
-                            .flex_none()
-                            .rounded(theme::RADIUS_SM)
-                            .bg(theme::alpha(color, 0.12))
-                            .border_1()
-                            .border_color(theme::alpha(color, 0.5))
-                            .child(div().size(px(14.)).rounded_full().bg(c(color)))
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(c(theme::TEXT))
-                                    .truncate()
-                                    .child(instruments::display_name(&lane.class)),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .gap_1()
-                                    .child(
-                                        button(("lane-left", i))
-                                            .icon(Icon::ChevronLeft)
-                                            .compact()
-                                            .disabled(i == 0)
-                                            .on_click(cx.listener(move |this, _, _, cx| this.move_lane(i, false, cx))),
-                                    )
-                                    .child(
-                                        button(("lane-right", i))
-                                            .icon(Icon::ChevronRight)
-                                            .compact()
-                                            .disabled(i + 1 >= count)
-                                            .on_click(cx.listener(move |this, _, _, cx| this.move_lane(i, true, cx))),
-                                    ),
-                            )
-                    })),
-                ),
-            )
-    }
-}
-
-impl Render for PlayerView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let viewport = window.viewport_size();
-        let landscape = viewport.width > viewport.height * 1.15;
-        let insets = window.insets().safe_area;
-        let settings = self.state.read(cx).settings.clone();
-
-        let playing = self.audio.as_ref().is_some_and(|a| a.is_playing());
-        let time = self.chart_time(cx);
-        let duration = self.chart.as_ref().map_or(0., |c| c.duration);
-        if playing {
-            if self.audio.as_ref().is_some_and(|a| a.is_finished()) || time > duration + 1.5 {
-                if let Some(audio) = &self.audio {
-                    audio.pause();
-                }
-                self.finished = true;
-            }
-            window.request_animation_frame();
-        }
-        let has_drums = self.audio.as_ref().is_some_and(|a| a.has_drums());
-        let difficulty = self.song.difficulties.get(self.difficulty).map(|d| d.name.clone()).unwrap_or_default();
-
-        // Background: cover art under a dark veil.
-        let background = div()
-            .absolute()
-            .inset_0()
-            .bg(c(theme::BG))
-            .when_some(self.song.cover.clone(), |d, cover| {
-                d.child(img(cover).absolute().size_full().object_fit(ObjectFit::Cover).opacity(0.35))
-            })
-            .child(
-                div().absolute().size_full().bg(gpui::linear_gradient(
-                    180.,
-                    gpui::linear_color_stop(theme::alpha(theme::BG, 0.82), 0.),
-                    gpui::linear_color_stop(theme::alpha(theme::BG, 0.96), 0.7),
-                )),
-            );
-
-        let stage = match &self.status {
-            Status::Loading => div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_color(c(theme::TEXT_MUTED))
-                .child("Loading song\u{2026}")
-                .into_any_element(),
-            Status::Failed(err) => div()
-                .size_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(ui::empty_state(Icon::Alert, "Could not play this song", err.clone()))
-                .into_any_element(),
-            Status::Ready => {
-                let chart = self.chart.clone().expect("ready");
-                highway(HighwayFrame {
-                    chart,
-                    time,
-                    speed: settings.note_speed,
-                    perspective: settings.perspective,
-                    beat_lines: settings.beat_lines,
-                    effects: settings.hit_effects,
-                    max_width: if landscape { f32::from(viewport.height) * 0.95 } else { f32::INFINITY },
-                })
-                .into_any_element()
-            }
-        };
-
-        // Header: close, title, lanes.
-        let header = div()
             .flex()
             .items_center()
             .gap_3()
-            .px_3()
-            .pt(insets.top + px(8.))
-            .pb_2()
-            .child(button("player-close").icon(Icon::Close).ghost().on_click(cx.listener(|this, _, w, cx| this.close(&Close, w, cx))))
+            .child(
+                button("player-close")
+                    .icon(Icon::Close)
+                    .ghost()
+                    .on_click(cx.listener(|this, _, w, cx| this.close(&Close, w, cx))),
+            )
             .child(
                 div()
                     .flex()
@@ -407,7 +315,6 @@ impl Render for PlayerView {
                         div()
                             .text_size(px(16.))
                             .font_weight(gpui::FontWeight::BOLD)
-                            .text_color(c(theme::TEXT))
                             .truncate()
                             .child(self.song.title.clone()),
                     )
@@ -416,7 +323,7 @@ impl Render for PlayerView {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .child(chip(difficulty.clone(), theme::difficulty_color(&difficulty)))
+                            .children(difficulty.map(|d| chip(d.clone(), theme::difficulty_color(&d))))
                             .child(
                                 div()
                                     .text_size(px(12.))
@@ -427,27 +334,25 @@ impl Render for PlayerView {
                     ),
             )
             .child(
-                button("player-lanes")
-                    .icon(Icon::Lanes)
+                button("player-panel")
+                    .icon(Icon::Settings)
                     .ghost()
-                    .disabled(self.chart.is_none())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.show_lanes = !this.show_lanes;
-                        if let Some(audio) = &this.audio {
-                            audio.pause();
-                        }
-                        cx.notify();
-                    })),
-            );
+                    .disabled(self.session.is_none())
+                    .on_click(cx.listener(|this, _, w, cx| this.toggle_panel(&TogglePanel, w, cx))),
+            )
+    }
 
+    fn render_progress(&self, time: f64, cx: &mut Context<Self>) -> impl IntoElement {
+        let duration = self.session.as_ref().map_or(0., |s| s.chart.duration);
         let fraction = if duration > 0. { (time / duration).clamp(0., 1.) as f32 } else { 0. };
         let bounds_cell = self.progress_bounds.clone();
-        let progress = div()
+        let label = |text: String| div().w(px(40.)).text_size(px(12.)).text_color(c(theme::TEXT_MUTED)).child(text);
+        div()
             .flex()
             .items_center()
             .gap_3()
             .w_full()
-            .child(div().w(px(40.)).text_size(px(12.)).text_color(c(theme::TEXT_MUTED)).child(ui::format_time(time)))
+            .child(label(ui::format_time(time.min(duration))))
             .child(
                 div()
                     .id("progress")
@@ -456,7 +361,10 @@ impl Render for PlayerView {
                     .flex()
                     .items_center()
                     .cursor_pointer()
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &MouseDownEvent, _, cx| this.seek_to_mouse(e, cx)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, e: &MouseDownEvent, _, cx| this.seek_to_mouse(e, cx)),
+                    )
                     .child(
                         div()
                             .relative()
@@ -465,26 +373,20 @@ impl Render for PlayerView {
                             .rounded_full()
                             .bg(theme::alpha(0xffffff, 0.12))
                             .child(
-                                div()
-                                    .h_full()
-                                    .w(gpui::relative(fraction))
-                                    .rounded_full()
-                                    .bg(theme::accent_gradient()),
+                                div().h_full().w(gpui::relative(fraction)).rounded_full().bg(theme::accent_gradient()),
                             )
-                            .child(canvas(move |b, _, _| bounds_cell.set(Some(b)), |_, _, _, _| {}).absolute().size_full()),
+                            .child(
+                                canvas(move |b, _, _| bounds_cell.set(Some(b)), |_, _, _, _| {}).absolute().size_full(),
+                            ),
                     ),
             )
-            .child(
-                div()
-                    .w(px(40.))
-                    .text_size(px(12.))
-                    .text_color(c(theme::TEXT_MUTED))
-                    .text_right()
-                    .child(ui::format_time(duration)),
-            );
+            .child(label(ui::format_time(duration)).text_right())
+    }
 
-        let ready = matches!(self.status, Status::Ready);
-        let controls = div()
+    fn render_controls(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let ready = self.session.is_some();
+        let has_drums = self.session.as_ref().is_some_and(|s| s.audio.has_drums());
+        div()
             .flex()
             .items_center()
             .justify_center()
@@ -514,7 +416,7 @@ impl Render for PlayerView {
                         inset: false,
                     }])
                     .on_click(cx.listener(|this, _, w, cx| this.toggle_play(&TogglePlay, w, cx)))
-                    .child(icon(if playing { Icon::Pause } else { Icon::Play }, px(28.), c(0xffffff))),
+                    .child(icon(if self.is_playing() { Icon::Pause } else { Icon::Play }, px(28.), c(0xffffff))),
             )
             .child(
                 button("player-drums")
@@ -522,70 +424,70 @@ impl Render for PlayerView {
                     .variant(if self.drums_muted { Variant::Danger } else { Variant::Secondary })
                     .disabled(!ready || !has_drums)
                     .on_click(cx.listener(|this, _, w, cx| this.toggle_drums(&ToggleDrums, w, cx))),
-            );
+            )
+    }
 
-        let finished_overlay = self.finished.then(|| {
-            div()
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(theme::alpha(theme::BG, 0.7))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .items_center()
-                        .gap_4()
-                        .p_6()
-                        .rounded(theme::RADIUS)
-                        .bg(c(theme::SURFACE))
-                        .border_1()
-                        .border_color(c(theme::BORDER))
-                        .child(div().text_size(px(22.)).font_weight(gpui::FontWeight::BOLD).child("Song complete"))
-                        .child(
-                            div()
-                                .text_size(px(14.))
-                                .text_color(c(theme::TEXT_MUTED))
-                                .child(format!("{} notes played", self.chart.as_ref().map_or(0, |c| c.notes.len()))),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .gap_3()
-                                .child(button("finish-back").label("Back").on_click(cx.listener(|this, _, w, cx| this.close(&Close, w, cx))))
-                                .child(
-                                    button("finish-again")
-                                        .label("Play again")
-                                        .icon(Icon::Restart)
-                                        .primary()
-                                        .on_click(cx.listener(|this, _, w, cx| this.restart(&Restart, w, cx))),
-                                ),
-                        ),
-                )
-        });
+    fn render_stage(&self, time: f64, max_width: f32, cx: &App) -> AnyElement {
+        let centered = || div().size_full().flex().items_center().justify_center();
+        if let Some(err) = &self.error {
+            return centered()
+                .child(ui::empty_state(Icon::Alert, "Could not play this song", err.clone()))
+                .into_any_element();
+        }
+        let Some(session) = &self.session else {
+            return centered().text_color(c(theme::TEXT_MUTED)).child("Loading song\u{2026}").into_any_element();
+        };
+        let settings = self.settings(cx);
+        div()
+            .relative()
+            .size_full()
+            .child(highway(HighwayFrame {
+                chart: session.chart.clone(),
+                time,
+                speed: settings.note_speed,
+                perspective: settings.perspective,
+                beat_lines: settings.beat_lines,
+                effects: settings.hit_effects,
+                max_width,
+                judge: session.judge().cloned(),
+            }))
+            .children(self.render_judgement())
+            .into_any_element()
+    }
+}
 
-        let lanes_overlay = self.show_lanes.then(|| {
-            div()
-                .id("lanes-overlay")
-                .absolute()
-                .inset_0()
-                .flex()
-                .items_end()
-                .justify_center()
-                .p_3()
-                .pb(insets.bottom + px(12.))
-                .bg(theme::alpha(theme::BG, 0.4))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        this.show_lanes = false;
-                        cx.notify();
-                    }),
-                )
-                .child(self.render_lanes_sheet(cx))
-        });
+impl Render for PlayerView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let viewport = window.viewport_size();
+        let landscape = viewport.width > viewport.height * 1.15;
+        let insets = window.insets().safe_area;
+
+        let time = self.chart_time_at(Instant::now(), cx);
+        if self.is_playing() {
+            self.advance(time, cx);
+            window.request_animation_frame();
+        }
+
+        // Background: cover art under a dark veil.
+        let background = div()
+            .absolute()
+            .inset_0()
+            .bg(c(theme::BG))
+            .when_some(self.song.cover.clone(), |d, cover| {
+                d.child(img(cover).absolute().size_full().object_fit(ObjectFit::Cover).opacity(0.35))
+            })
+            .child(div().absolute().size_full().bg(gpui::linear_gradient(
+                180.,
+                gpui::linear_color_stop(theme::alpha(theme::BG, 0.82), 0.),
+                gpui::linear_color_stop(theme::alpha(theme::BG, 0.96), 0.7),
+            )));
+
+        let max_width = if landscape { f32::from(viewport.height) * 0.95 } else { f32::INFINITY };
+        let stage = self.render_stage(time, max_width, cx);
+        let header = div().px_3().pt(insets.top + px(8.)).pb_2().child(self.render_header(cx));
+        let progress = self.render_progress(time, cx);
+        let controls = self.render_controls(cx);
+        let hud = self.render_hud();
 
         let root = div()
             .id("player")
@@ -594,6 +496,9 @@ impl Render for PlayerView {
             .on_action(cx.listener(Self::toggle_play))
             .on_action(cx.listener(Self::restart))
             .on_action(cx.listener(Self::toggle_drums))
+            .on_action(cx.listener(Self::toggle_panel))
+            .on_action(cx.listener(Self::slow_down))
+            .on_action(cx.listener(Self::speed_up))
             .on_action(cx.listener(Self::close))
             .absolute()
             .inset_0()
@@ -604,6 +509,7 @@ impl Render for PlayerView {
         let root = if landscape {
             root.child(div().absolute().inset_0().px(insets.left.max(insets.right)).child(stage))
                 .child(div().absolute().top_0().left_0().w(px(360.)).max_w_1_2().child(header))
+                .child(div().absolute().top(insets.top + px(12.)).right(insets.right + px(16.)).child(hud))
                 .child(
                     div()
                         .absolute()
@@ -628,10 +534,17 @@ impl Render for PlayerView {
                     .flex_col()
                     .child(header)
                     .child(div().px_4().child(progress))
-                    .child(div().flex_1().min_h_0().child(stage))
+                    .child(
+                        div()
+                            .relative()
+                            .flex_1()
+                            .min_h_0()
+                            .child(stage)
+                            .child(div().absolute().top_2().right_4().child(hud)),
+                    )
                     .child(div().pt_2().pb(insets.bottom + px(16.)).child(controls)),
             )
         };
-        root.children(finished_overlay).children(lanes_overlay)
+        root.children(self.render_results(cx)).children(self.render_panel(window, cx))
     }
 }

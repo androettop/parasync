@@ -4,9 +4,9 @@
 use crate::theme::{self, c};
 use gpui::{
     actions, div, fill, point, prelude::*, px, relative, size, App, Bounds, ClipboardItem, Context, CursorStyle,
-    ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
-    GlobalElementId, KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad,
-    Pixels, Point, ShapedLine, SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window,
+    ElementId, ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId,
+    KeyBinding, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point,
+    ShapedLine, SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window,
 };
 use std::ops::Range;
 use unicode_segmentation::UnicodeSegmentation;
@@ -128,7 +128,9 @@ impl TextInput {
 
     fn vertical(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
         let cursor = self.cursor_offset();
-        let Some(index) = self.line_index(cursor) else { return };
+        let Some(index) = self.line_index(cursor) else {
+            return;
+        };
         let target = index as isize + delta;
         if target < 0 || target as usize >= self.last_lines.len() {
             let to = if delta < 0 { 0 } else { self.content.len() };
@@ -254,7 +256,11 @@ impl TextInput {
     }
 
     fn cursor_offset(&self) -> usize {
-        if self.selection_reversed { self.selected_range.start } else { self.selected_range.end }
+        if self.selection_reversed {
+            self.selected_range.start
+        } else {
+            self.selected_range.end
+        }
     }
 
     fn line_index(&self, offset: usize) -> Option<usize> {
@@ -262,7 +268,9 @@ impl TextInput {
     }
 
     fn index_for_position(&self, position: Point<Pixels>) -> usize {
-        let Some(bounds) = self.last_bounds else { return 0 };
+        let Some(bounds) = self.last_bounds else {
+            return 0;
+        };
         if self.last_lines.is_empty() {
             return 0;
         }
@@ -320,11 +328,7 @@ impl TextInput {
     }
 
     fn previous_boundary(&self, offset: usize) -> usize {
-        self.content
-            .grapheme_indices(true)
-            .rev()
-            .find_map(|(idx, _)| (idx < offset).then_some(idx))
-            .unwrap_or(0)
+        self.content.grapheme_indices(true).rev().find_map(|(idx, _)| (idx < offset).then_some(idx)).unwrap_or(0)
     }
 
     fn next_boundary(&self, offset: usize) -> usize {
@@ -452,7 +456,12 @@ impl EntityInputHandler for TextInput {
         ))
     }
 
-    fn character_index_for_point(&mut self, point: Point<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<usize> {
+    fn character_index_for_point(
+        &mut self,
+        point: Point<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<usize> {
         Some(self.offset_to_utf16(self.index_for_position(point)))
     }
 }
@@ -535,7 +544,10 @@ impl Element for TextElement {
                     let base = runs[0].clone();
                     runs = [
                         (marked.start - start, None),
-                        (marked.end - marked.start, Some(UnderlineStyle { color: Some(color), thickness: px(1.), wavy: false })),
+                        (
+                            marked.end - marked.start,
+                            Some(UnderlineStyle { color: Some(color), thickness: px(1.), wavy: false }),
+                        ),
                         (end - marked.end, None),
                     ]
                     .into_iter()
@@ -560,7 +572,10 @@ impl Element for TextElement {
                     let offset = input.cursor_offset();
                     if offset >= *line_start && offset <= line_end && cursor.is_none() {
                         cursor = Some(fill(
-                            Bounds::new(point(bounds.left() + line.x_for_index(offset - line_start), top), size(px(2.), line_height)),
+                            Bounds::new(
+                                point(bounds.left() + line.x_for_index(offset - line_start), top),
+                                size(px(2.), line_height),
+                            ),
                             c(theme::ACCENT),
                         ));
                     }

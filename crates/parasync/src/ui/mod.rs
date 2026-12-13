@@ -147,17 +147,17 @@ pub fn cover(path: Option<PathBuf>, size: Pixels, seed: &str) -> AnyElement {
     let hue = (crate::state::hash(seed) % 360) as f32 / 360.;
     let placeholder = move || {
         div()
-        .size(size)
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded(theme::RADIUS_SM)
-        .bg(gpui::linear_gradient(
-            135.,
-            gpui::linear_color_stop(gpui::hsla(hue, 0.6, 0.35, 1.), 0.),
-            gpui::linear_color_stop(gpui::hsla((hue + 0.15) % 1., 0.7, 0.18, 1.), 1.),
-        ))
-        .child(icon(Icon::Music, size * 0.35, theme::white(0.5)))
+            .size(size)
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(theme::RADIUS_SM)
+            .bg(gpui::linear_gradient(
+                135.,
+                gpui::linear_color_stop(gpui::hsla(hue, 0.6, 0.35, 1.), 0.),
+                gpui::linear_color_stop(gpui::hsla((hue + 0.15) % 1., 0.7, 0.18, 1.), 1.),
+            ))
+            .child(icon(Icon::Music, size * 0.35, theme::white(0.5)))
     };
     match path {
         Some(path) => div()
@@ -234,8 +234,51 @@ pub fn empty_state(icon_name: Icon, title: impl Into<SharedString>, body: impl I
                 .bg(theme::alpha(theme::ACCENT, 0.15))
                 .child(icon(icon_name, px(32.), c(theme::ACCENT))),
         )
-        .child(div().text_size(px(18.)).font_weight(gpui::FontWeight::BOLD).text_color(c(theme::TEXT)).child(title.into()))
+        .child(
+            div().text_size(px(18.)).font_weight(gpui::FontWeight::BOLD).text_color(c(theme::TEXT)).child(title.into()),
+        )
         .child(div().max_w(px(360.)).text_size(px(14.)).text_color(c(theme::TEXT_MUTED)).child(body.into()))
+}
+
+/// Labelled row of a settings card.
+pub fn setting_row(label: impl Into<SharedString>) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap_3()
+        .px_4()
+        .min_h(px(56.))
+        .child(div().text_size(px(15.)).child(label.into()))
+}
+
+/// Line between the rows of a card.
+pub fn divider() -> Div {
+    div().h(px(1.)).mx_4().bg(c(theme::BORDER))
+}
+
+/// `[-] value [+]` control.
+pub fn stepper(
+    id: &str,
+    value: impl Into<SharedString>,
+    decrease: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    increase: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(button(SharedString::from(format!("{id}-dec"))).icon(Icon::Minus).compact().on_click(decrease))
+        .child(
+            div()
+                .w(px(70.))
+                .flex()
+                .justify_center()
+                .text_size(px(14.))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .child(value.into()),
+        )
+        .child(button(SharedString::from(format!("{id}-inc"))).icon(Icon::Plus).compact().on_click(increase))
 }
 
 /// Thin progress bar.
@@ -252,4 +295,28 @@ pub fn progress_bar(fraction: Option<f32>) -> Div {
 pub fn format_time(seconds: f64) -> String {
     let s = seconds.max(0.).round() as u64;
     format!("{}:{:02}", s / 60, s % 60)
+}
+
+/// `1234567` as `1,234,567`.
+pub fn format_score(score: u64) -> String {
+    let digits = score.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn scores_have_thousands_separators() {
+        assert_eq!(super::format_score(0), "0");
+        assert_eq!(super::format_score(999), "999");
+        assert_eq!(super::format_score(1000), "1,000");
+        assert_eq!(super::format_score(1234567), "1,234,567");
+    }
 }

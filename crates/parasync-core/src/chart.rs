@@ -66,11 +66,7 @@ impl Chart {
                 } else {
                     classes.iter().position(|c| c == class).unwrap_or(0) as u16
                 };
-                Note {
-                    time: e.time,
-                    lane,
-                    velocity: (e.vel / 127.0).clamp(0.05, 1.0) as f32,
-                }
+                Note { time: e.time, lane, velocity: (e.vel / 127.0).clamp(0.05, 1.0) as f32 }
             })
             .collect();
         notes.sort_by(|a, b| a.time.total_cmp(&b.time));
@@ -79,13 +75,7 @@ impl Chart {
         let duration = song.recording_metadata.length.max(last_note + 1.0);
 
         Self {
-            lanes: classes
-                .into_iter()
-                .map(|class| Lane {
-                    style: instruments::lookup(&class),
-                    class,
-                })
-                .collect(),
+            lanes: classes.into_iter().map(|class| Lane { style: instruments::lookup(&class), class }).collect(),
             has_kick,
             notes,
             beats: beat_lines(song, duration),
@@ -93,13 +83,18 @@ impl Chart {
         }
     }
 
-    /// Notes with `from <= time < to`.
-    pub fn notes_between(&self, from: f64, to: f64) -> &[Note] {
+    /// Indices of the notes with `from <= time < to`.
+    pub fn note_range(&self, from: f64, to: f64) -> std::ops::Range<usize> {
         range(&self.notes, from, to, |n| n.time)
     }
 
+    /// Notes with `from <= time < to`.
+    pub fn notes_between(&self, from: f64, to: f64) -> &[Note] {
+        &self.notes[self.note_range(from, to)]
+    }
+
     pub fn beats_between(&self, from: f64, to: f64) -> &[BeatLine] {
-        range(&self.beats, from, to, |b| b.time)
+        &self.beats[range(&self.beats, from, to, |b| b.time)]
     }
 
     /// Notes per lane, useful for summaries.
@@ -114,10 +109,10 @@ impl Chart {
     }
 }
 
-fn range<T>(items: &[T], from: f64, to: f64, time: impl Fn(&T) -> f64) -> &[T] {
+fn range<T>(items: &[T], from: f64, to: f64, time: impl Fn(&T) -> f64) -> std::ops::Range<usize> {
     let start = items.partition_point(|i| time(i) < from);
     let end = items.partition_point(|i| time(i) < to);
-    &items[start..end.max(start)]
+    start..end.max(start)
 }
 
 fn beat_lines(song: &Rlrr, duration: f64) -> Vec<BeatLine> {
@@ -139,16 +134,8 @@ fn beat_lines(song: &Rlrr, duration: f64) -> Vec<BeatLine> {
         let count = ((end - start) / period).ceil() as u32;
         for beat in 0..count {
             let time = start + beat as f64 * period;
-            beats.push(BeatLine {
-                time,
-                downbeat: beat % beats_per_measure == 0,
-                half: false,
-            });
-            beats.push(BeatLine {
-                time: time + period / 2.0,
-                downbeat: false,
-                half: true,
-            });
+            beats.push(BeatLine { time, downbeat: beat % beats_per_measure == 0, half: false });
+            beats.push(BeatLine { time: time + period / 2.0, downbeat: false, half: true });
         }
     }
     beats.sort_by(|a, b| a.time.total_cmp(&b.time));

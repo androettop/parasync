@@ -12,9 +12,31 @@ macro_rules! icons {
 }
 
 icons!(
-    "alert", "check", "chevron-down", "chevron-left", "chevron-right", "chevron-up", "close", "discover",
-    "download", "drum", "drum-off", "folder", "import", "lanes", "library", "minus", "music", "pause", "play",
-    "plus", "refresh", "restart", "search", "server", "settings", "trash",
+    "alert",
+    "check",
+    "chevron-down",
+    "chevron-left",
+    "chevron-right",
+    "chevron-up",
+    "close",
+    "discover",
+    "download",
+    "drum",
+    "drum-off",
+    "folder",
+    "import",
+    "library",
+    "minus",
+    "music",
+    "pause",
+    "play",
+    "plus",
+    "refresh",
+    "restart",
+    "search",
+    "server",
+    "settings",
+    "trash",
 );
 
 pub const FONT_FAMILY: &str = "Inter";
@@ -37,11 +59,7 @@ impl AssetSource for Assets {
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
-        Ok(ICONS
-            .iter()
-            .filter(|(p, _)| p.starts_with(path))
-            .map(|(p, _)| SharedString::from(*p))
-            .collect())
+        Ok(ICONS.iter().filter(|(p, _)| p.starts_with(path)).map(|(p, _)| SharedString::from(*p)).collect())
     }
 }
 
@@ -68,7 +86,6 @@ pub enum Icon {
     DrumOff,
     Folder,
     Import,
-    Lanes,
     Library,
     Minus,
     Music,
@@ -99,7 +116,6 @@ impl Icon {
             Icon::DrumOff => "icons/drum-off.svg",
             Icon::Folder => "icons/folder.svg",
             Icon::Import => "icons/import.svg",
-            Icon::Lanes => "icons/lanes.svg",
             Icon::Library => "icons/library.svg",
             Icon::Minus => "icons/minus.svg",
             Icon::Music => "icons/music.svg",
