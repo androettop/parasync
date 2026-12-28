@@ -201,8 +201,15 @@ jobs:
             scripts/build-android.sh release
             cp android/app/build/outputs/apk/release/*.apk "ParaSync-$version.apk"
             gh release upload "$TAG" "ParaSync-$version.apk" --clobber
+            cp android/app/build/outputs/bundle/release/*.aab "ParaSync-$version.aab"
           else
             scripts/build-android.sh preview
             cp android/app/build/outputs/apk/preview/*.apk "ParaSync-$version-preview.apk"
             gh release upload "$TAG" "ParaSync-$version-preview.apk" --clobber
           fi
+      # Bundle to upload to Google Play; only present in store-signed builds.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parasync-google-play-aab
+          path: ParaSync-*.aab
+          if-no-files-found: ignore

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Android APK.
+# Builds the Android APK, plus the app bundle (AAB) for Google Play in release builds.
 #
 #   scripts/build-android.sh            # preview APK (debug-signed, installs next to the store app)
 #   scripts/build-android.sh release    # store build, signed with PARASYNC_KEYSTORE*
@@ -20,6 +20,12 @@ find "$jni" -name '*.so' ! -name 'libparasync.so' -delete
 
 cd "$root/android"
 task="assemble$(tr '[:lower:]' '[:upper:]' <<<"${variant:0:1}")${variant:1}"
-./gradlew "$task" --no-daemon
+tasks=("$task")
+# Google Play only takes app bundles.
+[ "$variant" = release ] && tasks+=(bundleRelease)
+./gradlew "${tasks[@]}" --no-daemon
 
 find "$root/android/app/build/outputs/apk/$variant" -name '*.apk' -print
+if [ "$variant" = release ]; then
+  find "$root/android/app/build/outputs/bundle/release" -name '*.aab' -print
+fi

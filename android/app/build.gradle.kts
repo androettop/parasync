@@ -7,12 +7,12 @@ plugins {
 
 android {
     namespace = "com.androettop.parasync"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.androettop.parasync"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 36
         versionCode = 7000
         versionName = "0.7.0"
         ndk { abiFilters += listOf("arm64-v8a") }
