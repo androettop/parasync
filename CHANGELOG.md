@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.7.1](https://github.com/androettop/parasync/compare/app-v0.7.0...app-v0.7.1) (2026-12-28)
+
+### Bug Fixes
+
+* **android:** target Android 16 and build the Google Play bundle ([8c46e37](https://github.com/androettop/parasync/commit/8c46e3775194405115ec0921e4041989d16e3e35))
+
 ## [0.7.0](https://github.com/androettop/parasync/compare/app-v0.6.0...app-v0.7.0) (2026-12-13)
 
 ### Features
